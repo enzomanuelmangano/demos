@@ -212,14 +212,63 @@ impl Scene {
         }
         // (over every state, so a face's shade does not jump where one step hands over to the next)
         let (lo, hi) = m.level.iter().flatten().fold((0.0f64, 0.0f64), |(lo, hi), &l| (lo.min(l), hi.max(l)));
+        // Thickness only shows where layers lie on each other: a face out in the air, offset from
+        // its neighbours by its level, would open a step at each of its creases, which reads as
+        // the paper being cut. So a face keeps its offset as far as another face lies flat on it.
+        let mut centre = vec![[0.0f32; 3]; m.faces];
+        let mut corners = vec![0.0f32; m.faces];
+        for (ti, tri) in m.tris.iter().enumerate() {
+            let f = m.tri_face[ti] as usize;
+            for &v in tri {
+                centre[f] = add(centre[f], x[v as usize]);
+            }
+            corners[f] += 3.0;
+        }
+        let normal: Vec<[f32; 3]> = lift.iter().map(|&n| unit(n)).collect();
+        for f in 0..m.faces {
+            centre[f] = [centre[f][0] / corners[f], centre[f][1] / corners[f], centre[f][2] / corners[f]];
+        }
+        // (faces' triangles, to test whether two of them cover each other)
+        let mut tris_of: Vec<Vec<usize>> = vec![Vec::new(); m.faces];
+        for (ti, &f) in m.tri_face.iter().enumerate() {
+            tris_of[f as usize].push(ti);
+        }
+        let touch: Vec<f32> = (0..m.faces).map(|f| {
+            let n = normal[f];
+            // a basis in the face's plane
+            let a = unit(if n[0].abs() < 0.9 { cross(n, [1.0, 0.0, 0.0]) } else { cross(n, [0.0, 1.0, 0.0]) });
+            let b = cross(n, a);
+            let flat2 = |p: [f32; 3]| [p[0] * a[0] + p[1] * a[1] + p[2] * a[2], p[0] * b[0] + p[1] * b[1] + p[2] * b[2]];
+            let tri2 = |ti: usize| m.tris[ti].map(|v| flat2(x[v as usize]));
+            let mine: Vec<[[f32; 2]; 3]> = tris_of[f].iter().map(|&ti| tri2(ti)).collect();
+            let mut best = 0.0f32;
+            for g in 0..m.faces {
+                if g == f {
+                    continue;
+                }
+                let along = (n[0] * normal[g][0] + n[1] * normal[g][1] + n[2] * normal[g][2]).abs();
+                let d = sub(centre[g], centre[f]);
+                let apart = (n[0] * d[0] + n[1] * d[1] + n[2] * d[2]).abs();
+                let flat = ((along - 0.985) / 0.013).clamp(0.0, 1.0);
+                let near = (1.0 - (apart - 0.01) / 0.03).clamp(0.0, 1.0);
+                let w = flat * flat * (3.0 - 2.0 * flat) * near * near * (3.0 - 2.0 * near);
+                if w <= best {
+                    continue;
+                }
+                if tris_of[g].iter().any(|&tj| { let t = tri2(tj); mine.iter().any(|s| overlap(s, &t)) }) {
+                    best = w;
+                }
+            }
+            best
+        }).collect();
         let mut depth = vec![0.0f32; m.faces];
         for face in 0..m.faces {
             let level = m.level[from][face] + (m.level[to][face] - m.level[from][face]) * eased;
             depth[face] = ((hi - level) / (hi - lo).max(1.0)) as f32;
             // a face that turns over leaves one stack and lands in another: its offset passes through zero
             let side = |state: usize| if m.iso[state][face].flipped() { -1.0 } else { 1.0 } * m.level[state][face];
-            let up = ((side(from) + (side(to) - side(from)) * eased) * gap) as f32;
-            let n = unit(lift[face]);
+            let up = ((side(from) + (side(to) - side(from)) * eased) * gap) as f32 * touch[face];
+            let n = normal[face];
             lift[face] = [n[0] * up, n[1] * up, n[2] * up];
         }
         // the stack rests on the table by its lowest layer, not by its middle
@@ -261,4 +310,25 @@ impl Scene {
 /// How far the crane has stood up, through the first part of the last step's `t`.
 pub fn stood(t: f64) -> f64 {
     smooth((t / 0.5 / 0.55).clamp(0.0, 1.0))
+}
+
+/// Whether two triangles in a plane cover some of the same area (more than a sliver along a
+/// shared edge): no edge of either separates them.
+fn overlap(p: &[[f32; 2]; 3], q: &[[f32; 2]; 3]) -> bool {
+    let size = |t: &[[f32; 2]; 3]| (0..3).map(|i| ((t[i][0] - t[(i + 1) % 3][0]).powi(2) + (t[i][1] - t[(i + 1) % 3][1]).powi(2)).sqrt()).fold(0.0f32, f32::max);
+    let slack = 0.02 * size(p).min(size(q));
+    for (s, t) in [(p, q), (q, p)] {
+        for i in 0..3 {
+            let (u, v) = (s[i], s[(i + 1) % 3]);
+            let e = [v[0] - u[0], v[1] - u[1]];
+            let l = (e[0] * e[0] + e[1] * e[1]).sqrt().max(1e-9);
+            let nrm = [-e[1] / l, e[0] / l];
+            let side = |w: [f32; 2]| (w[0] - u[0]) * nrm[0] + (w[1] - u[1]) * nrm[1];
+            let own = side(s[(i + 2) % 3]).signum();
+            if t.iter().all(|&w| side(w) * own <= slack) {
+                return false;
+            }
+        }
+    }
+    true
 }
