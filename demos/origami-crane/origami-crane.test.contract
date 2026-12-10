@@ -1,0 +1,6 @@
+at "/demo/origami-crane"
+
+test "the paper and its caption are there"
+  expect tree has "origami-crane"
+  expect tree has "origami-crane-canvas"
+  expect tree has "origami-crane-caption"

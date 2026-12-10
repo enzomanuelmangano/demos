@@ -45,6 +45,33 @@ pub struct Step {
     pub back: bool,
 }
 
+/// Frames solved per step, and the units a baked coordinate is stored in (examples/bake.rs).
+pub const FRAMES: usize = 24;
+pub const SCALE: f64 = 7000.0;
+
+/// A check of the mesh a bake was made for: its counts and its paper, so a stale bake is refused.
+pub fn check(model: &crate::mesh::Model) -> u32 {
+    let mut h = 2166136261u32;
+    let mut eat = |n: u32| {
+        for b in n.to_le_bytes() {
+            h = (h ^ u32::from(b)).wrapping_mul(16777619);
+        }
+    };
+    eat(model.paper.len() as u32);
+    eat(model.tris.len() as u32);
+    eat(model.states as u32);
+    for p in &model.paper {
+        eat((p[0] * 1e5).round() as i32 as u32);
+        eat((p[1] * 1e5).round() as i32 as u32);
+    }
+    for t in &model.tris {
+        for &v in t {
+            eat(v);
+        }
+    }
+    h
+}
+
 pub struct Crane {
     pub sheet: Sheet,
     pub steps: Vec<Step>,

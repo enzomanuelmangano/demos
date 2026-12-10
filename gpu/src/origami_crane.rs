@@ -9,10 +9,9 @@
 //! `a` auto-play), so a URL fixes exactly what is drawn.
 
 use exact_gpu::wgpu;
-use exact_gpu::{Frame, InputEvent, Surface, SurfaceError, Value};
-use origami::crane::{crane, Crane, Shape};
+use exact_gpu::{Frame, InputEvent, PointerPhase, Surface, SurfaceError, Value};
+use origami::crane::{check, crane, Crane, Shape, FRAMES, SCALE};
 use origami::mesh::Model;
-use origami::sim::{Fold, Params, Solver};
 
 use crate::{gfx, shaders};
 use shaders::origami_crane::{entry, module, Uniforms, GROUP_0, SHADOW_MAP, U};
@@ -20,8 +19,8 @@ use shaders::origami_crane_shadow as caster;
 
 const SAMPLES: u32 = 4;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
-/// Frames solved per step.
-const FRAMES: usize = 24;
+/// The paper's motion, solved ahead (packages/origami/examples/bake.rs writes it).
+static BAKE: &[u8] = include_bytes!("origami_crane.bake");
 /// Floats per vertex: position, normal, (paper xy, depth in the stack, 1 on the table), distance to four creases, the state each was made in.
 const STRIDE: usize = 18;
 /// Texels across the shadow map.
@@ -81,8 +80,8 @@ fn parse(spec: &str) -> View {
 struct Scene {
     crane: Crane,
     model: Model,
-    /// `[step][frame][vertex]`, solved on demand.
-    baked: Vec<Option<Vec<Vec<[f32; 3]>>>>,
+    /// `[step][frame][vertex]`.
+    baked: Vec<Vec<Vec<[f32; 3]>>>,
     /// For each triangle, the distance from each of its vertices to the four creases of its
     /// face nearest to it, on the paper, and the state each crease is first folded in.
     crease: Vec<([[f32; 4]; 3], [f32; 4])>,
@@ -94,7 +93,14 @@ impl Scene {
     fn new() -> Scene {
         let crane = crane(Shape::default());
         let model = Model::build(&crane.sheet);
-        let baked = vec![None; crane.steps.len()];
+        let word = |i: usize| u32::from_le_bytes([BAKE[i], BAKE[i + 1], BAKE[i + 2], BAKE[i + 3]]);
+        assert!(
+            &BAKE[..4] == b"ORIG" && (word(4), word(8), word(12), word(16)) == (model.paper.len() as u32, crane.steps.len() as u32, FRAMES as u32, check(&model)),
+            "origami_crane.bake is not this crane's: bake it again (packages/origami/examples/bake.rs)"
+        );
+        let mut samples = BAKE[20..].chunks_exact(2).map(|b| (f64::from(i16::from_le_bytes([b[0], b[1]])) / SCALE) as f32);
+        let mut vertex = || [samples.next().unwrap(), samples.next().unwrap(), samples.next().unwrap()];
+        let baked: Vec<Vec<Vec<[f32; 3]>>> = (0..crane.steps.len()).map(|_| (0..=FRAMES).map(|_| (0..model.paper.len()).map(|_| vertex()).collect()).collect()).collect();
         // a crease exists from the first state its two faces are folded on each other in
         let born: Vec<f32> = model.hinges.iter().map(|h| (0..model.states).find(|&s| !model.iso[s][h.fa as usize].near(&model.iso[s][h.fb as usize])).map_or(1e3, |s| s as f32)).collect();
         let mut lines: Vec<Vec<([f64; 2], [f64; 2], f32)>> = vec![Vec::new(); model.faces];
@@ -118,20 +124,6 @@ impl Scene {
         Scene { crane, model, baked, crease, born }
     }
 
-    fn frames(&mut self, step: usize) -> &Vec<Vec<[f32; 3]>> {
-        if self.baked[step].is_none() {
-            let s = &self.crane.steps[step];
-            let fold = Fold::new(&self.model, s.from, s.to, s.guess);
-            let mut solver = Solver::new(&self.model, s.from, Params::default());
-            let mut out = Vec::with_capacity(FRAMES + 1);
-            solver.run(&fold, FRAMES, |_, x| out.push(x.iter().map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect()));
-            // the fold ends in the flat state exactly
-            *out.last_mut().unwrap() = self.model.flat(s.to).iter().map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect();
-            self.baked[step] = Some(out);
-        }
-        self.baked[step].as_ref().unwrap()
-    }
-
     /// The mesh at `at`, as vertex floats (three vertices per triangle).
     /// Returns the time on the states' clock (state `n` is reached at `n`).
     fn vertices(&mut self, at: f64, gap: f64, out: &mut Vec<f32>) -> f32 {
@@ -150,7 +142,7 @@ impl Scene {
         let f = eased * FRAMES as f64;
         let (i, w) = ((f.floor() as usize).min(FRAMES - 1), (f - f.floor().min((FRAMES - 1) as f64)) as f32);
         let (from, to) = (self.crane.steps[step].from, self.crane.steps[step].to);
-        let frames = self.frames(step);
+        let frames = &self.baked[step];
         let x: Vec<[f32; 3]> = frames[i].iter().zip(&frames[i + 1]).map(|(a, b)| [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w]).collect();
         let m = &self.model;
         let ((st, ct), (ss, cs)) = ((turned.sin() as f32, turned.cos() as f32), (stand.sin() as f32, stand.cos() as f32));
@@ -219,14 +211,31 @@ impl Scene {
     }
 }
 
+/// Points of drag that fold one step.
+const DRAG: f64 = 230.0;
+/// Degrees the paper turns per point of sideways drag.
+const ORBIT: f64 = 0.3;
+/// The spring that brings a released drag to the nearest state: stiffness, per second squared.
+const SETTLE: f64 = 110.0;
+
 #[derive(Default)]
 struct OrigamiCrane {
     view: View,
     lab: bool,
+    /// The demo's own place in the fold (the lab's comes from its URL), and its speed, steps per second.
+    at: f64,
+    speed: f64,
+    /// The turn a sideways drag has given the paper, degrees.
+    orbit: f64,
+    finger: Option<u32>,
+    touched_ms: f64,
+    stepped_ms: Option<f64>,
+    /// The step last announced.
+    said: Option<usize>,
+    posted: Vec<String>,
     scene: Option<Scene>,
     started: Option<f64>,
     vertices: Vec<f32>,
-    drawn: Option<(View, (u32, u32))>,
     gpu: Option<Gpu>,
 }
 
@@ -283,6 +292,61 @@ fn camera(view: &View, target: [f32; 3], reach: f32, aspect: f32) -> (M4, [f32; 
     (mul(&proj, &look), eye)
 }
 
+impl OrigamiCrane {
+    fn steps(&self) -> usize {
+        self.scene.as_ref().map_or(17, |s| s.crane.steps.len())
+    }
+
+    /// Where the fold ends: half way through the last step, the wings level.
+    fn end(&self) -> f64 {
+        self.steps() as f64 - 0.5
+    }
+
+    /// Moves the demo's fold on by `dt` seconds; whether it is still moving.
+    fn advance(&mut self, dt: f64) -> bool {
+        let end = self.end();
+        if self.finger.is_some() {
+            return true;
+        }
+        // a release glides to the state the paper was heading for, at most a step and a half away
+        let heading = self.at + (self.speed * 0.28).clamp(-1.5, 1.5);
+        let rest = if heading > end - 0.25 { end } else { heading.round().clamp(0.0, end.floor()) };
+        let pull = -SETTLE * (self.at - rest) - 2.0 * SETTLE.sqrt() * self.speed;
+        self.speed += pull * dt;
+        self.at += self.speed * dt;
+        if self.at <= 0.0 || self.at >= end {
+            self.at = self.at.clamp(0.0, end);
+        }
+        if (self.at - rest).abs() < 5e-4 && self.speed.abs() < 5e-3 {
+            (self.at, self.speed) = (rest, 0.0);
+            return false;
+        }
+        true
+    }
+
+    /// Tells the page which step the paper is in, and ticks as a state goes by.
+    fn announce(&mut self) {
+        let Some(scene) = &self.scene else { return };
+        let steps = scene.crane.steps.len();
+        // (the finished crane is one more thing to say, past the last step)
+        let step = if self.at > self.end() - 0.02 { steps } else { (self.at.floor() as usize).min(steps - 1) };
+        if self.said == Some(step) {
+            return;
+        }
+        if self.said.is_some() {
+            self.posted.push("haptic:selection".into());
+        }
+        self.said = Some(step);
+        if step == steps {
+            self.posted.push("step:Orizuru  ·  the paper crane".into());
+            return;
+        }
+        let mut title = scene.crane.steps[step].name.to_string();
+        title[..1].make_ascii_uppercase();
+        self.posted.push(format!("step:{} / {}  ·  {title}", step + 1, steps));
+    }
+}
+
 impl Surface for OrigamiCrane {
     fn bind(&mut self, inputs: &[Value], _: Option<f64>) -> Result<(), SurfaceError> {
         let spec = inputs.first().and_then(|v| v.as_str()).unwrap_or("");
@@ -303,15 +367,70 @@ impl Surface for OrigamiCrane {
         Some(format!("{{\"at\":{:.3},\"steps\":{}}}", self.view.at, self.scene.as_ref().map_or(0, |s| s.crane.steps.len())))
     }
 
-    fn input(&mut self, _event: &InputEvent) {}
+    fn messages(&mut self) -> Vec<String> {
+        crate::haptic::host(std::mem::take(&mut self.posted))
+    }
+
+    fn input(&mut self, event: &InputEvent) {
+        if self.lab {
+            return;
+        }
+        match *event {
+            InputEvent::Pointer { id, phase, dx, dy, at_ms, .. } => match phase {
+                PointerPhase::Down => {
+                    self.finger = Some(id);
+                    self.speed = 0.0;
+                    self.touched_ms = at_ms;
+                }
+                PointerPhase::Move if self.finger == Some(id) => {
+                    // a drag up folds on, as a page scrolls; sideways turns the paper
+                    let moved = -f64::from(dy) / DRAG;
+                    self.at = (self.at + moved).clamp(0.0, self.end());
+                    self.orbit += f64::from(dx) * ORBIT;
+                    let dt = ((at_ms - self.touched_ms) / 1000.0).max(1.0 / 240.0);
+                    self.speed = self.speed * 0.6 + moved / dt * 0.4;
+                    self.touched_ms = at_ms;
+                }
+                PointerPhase::Up | PointerPhase::Cancel if self.finger == Some(id) => {
+                    self.finger = None;
+                    if at_ms - self.touched_ms > 90.0 {
+                        self.speed = 0.0;
+                    }
+                }
+                _ => {}
+            },
+            InputEvent::Wheel { dy, .. } => {
+                self.at = (self.at + f64::from(dy) / (2.5 * DRAG)).clamp(0.0, self.end());
+                self.speed = 0.0;
+            }
+            _ => {}
+        }
+    }
 
     fn render(&mut self, frame: &Frame, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, format: wgpu::TextureFormat) -> bool {
         let size = frame.pixels();
         if self.gpu.as_ref().map(|g| (g.format, g.generation, g.size)) != Some((format, frame.shader_generation, size)) {
             self.gpu = Some(build(device, format, frame.shader_generation, size));
-            self.drawn = None;
         }
-        let scene = self.scene.get_or_insert_with(Scene::new);
+        self.scene.get_or_insert_with(Scene::new);
+        let mut moving = false;
+        if !self.lab {
+            let dt = self.stepped_ms.map_or(0.0, |t| ((frame.now_ms - t) / 1000.0).clamp(0.0, 0.05));
+            self.stepped_ms = Some(frame.now_ms);
+            // (in steps of at most 1/120 s, so the spring is the same at any frame rate)
+            let pieces = (dt * 120.0).ceil().max(1.0);
+            for _ in 0..pieces as usize {
+                moving = self.advance(dt / pieces);
+            }
+            self.announce();
+            if !moving {
+                self.stepped_ms = None;
+            }
+            // the camera comes down to the crane as it stands up
+            let stood = smooth(((self.at - (self.end() - 0.5)) / 0.5).clamp(0.0, 1.0));
+            self.view = View { at: self.at, yaw: 20.0 + self.orbit, pitch: 44.0 - 24.0 * stood, auto: false, ..View::default() };
+        }
+        let scene = self.scene.as_mut().unwrap();
         let steps = scene.crane.steps.len() as f64;
         let mut view = self.view;
         if view.auto {
@@ -320,9 +439,6 @@ impl Surface for OrigamiCrane {
             let beat = (frame.now_ms - start) / 2100.0;
             let whole = beat.rem_euclid(steps + 1.5);
             view.at = if whole >= steps { steps } else { whole.floor() + ((whole - whole.floor()) / (1600.0 / 2100.0)).min(1.0) };
-        }
-        if self.drawn == Some((view, size)) {
-            return view.auto;
         }
         let clock = scene.vertices(view.at, view.gap, &mut self.vertices);
         let paper = (self.vertices.len() / STRIDE) as u32;
@@ -392,8 +508,7 @@ impl Surface for OrigamiCrane {
         pass.set_vertex_buffer(0, gpu.mesh.slice(0..bytes.len() as u64));
         pass.draw(0..paper + 6, 0..1);
         drop(pass);
-        self.drawn = Some((view, size));
-        view.auto
+        view.auto || moving
     }
 }
 

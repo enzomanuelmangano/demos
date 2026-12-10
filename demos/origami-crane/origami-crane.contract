@@ -1,0 +1,25 @@
+// Origami Crane: a square of paper folds into the traditional crane (orizuru), step by step.
+// A drag up folds on and a drag down unfolds, as a page scrolls; a drag sideways turns the paper.
+// A release settles on the nearest finished fold. The paper, its folds and its light are drawn in
+// Rust (gpu/src/origami_crane.rs, packages/origami); the page shows which step it is.
+// Haptics: selection as each fold is finished.
+use DemoEnv from "../env.contract"
+
+component OrigamiCrane
+  props
+    env: DemoEnv
+  state caption = "1 / 17  ·  Fold corner to corner"
+  action heard(m: string)
+    if m == "haptic:selection"
+      haptic("selection")
+    if m.startsWith("step:")
+      caption = m.slice(5)
+  view
+    column position="absolute" inset=0 background-color="#b8b5ad" testId="origami-crane"
+      canvas surface=origami_crane("") message=heard position="absolute" top=0 left=0 width="100%" height="100%"
+        touch-action="none" testId="origami-crane-canvas"
+        aria-label="Drag up to fold the crane, down to unfold it, sideways to turn it"
+      column position="absolute" left=24 right=24 bottom=(env.safeBottom + 28) align-items="center"
+        pointer-events="none"
+        text caption font-size=15 font-weight=500 line-height="20px" letter-spacing="0.1px" color="rgba(30, 28, 24, 0.62)"
+          text-align="center" testId="origami-crane-caption"

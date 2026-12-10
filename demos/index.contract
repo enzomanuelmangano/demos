@@ -70,6 +70,7 @@ use MobileInput from "./mobile-input/mobile-input.contract"
 use MotionBlur from "./motion-blur/motion-blur.contract"
 use NotionQrCode from "./notion-qrcode/notion-qrcode.contract"
 use OnlineOffline from "./online-offline/online-offline.contract"
+use OrigamiCrane from "./origami-crane/origami-crane.contract"
 use PaperFolding from "./paper-folding/paper-folding.contract"
 use PomodoroTimer from "./pomodoro-timer/pomodoro-timer.contract"
 use PrequelSlider from "./prequel-slider/prequel-slider.contract"
@@ -256,6 +257,8 @@ component PortedDemo
         NotionQrCode(env=env)
       if slug == "online-offline"
         OnlineOffline(env=env)
+      if slug == "origami-crane"
+        OrigamiCrane(env=env)
       if slug == "paper-folding"
         PaperFolding()
       if slug == "pomodoro-timer"
