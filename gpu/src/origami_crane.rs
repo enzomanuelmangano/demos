@@ -25,6 +25,13 @@ const BACKDROP: wgpu::Color = wgpu::Color { r: 0.86, g: 0.85, b: 0.82, a: 1.0 };
 /// Floats per vertex: position, normal, (paper xy, depth in the stack, unused).
 const STRIDE: usize = 10;
 
+/// The share of a step a turn of the paper takes.
+const TURN: f64 = 0.3;
+
+fn smooth(t: f64) -> f64 {
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// The demo's surface.
 pub fn surface() -> Box<dyn Surface> {
     Box::new(OrigamiCrane::default())
@@ -100,7 +107,14 @@ impl Scene {
         let steps = self.crane.steps.len();
         let at = at.clamp(0.0, steps as f64);
         let step = (at.floor() as usize).min(steps - 1);
-        let t = at - step as f64;
+        let whole = at - step as f64;
+        // the folds on the back are made with the paper turned over: the turn takes the start of the step
+        let back = |i: usize| self.crane.steps[i].name.ends_with("the back");
+        let turns = back(step) != (step > 0 && back(step - 1));
+        let (turn, t) = if turns { (smooth((whole / TURN).min(1.0)), ((whole - TURN) / (1.0 - TURN)).max(0.0)) } else { (0.0, whole) };
+        let turned = (if step > 0 && back(step - 1) { 1.0 } else { 0.0 } + turn) * std::f64::consts::PI;
+        // the last step stands the crane up as its wings come down
+        let stand = if step + 1 == steps { smooth((t / 0.5).min(1.0)) * std::f64::consts::FRAC_PI_2 } else { 0.0 };
         let eased = t * t * (3.0 - 2.0 * t);
         let f = eased * FRAMES as f64;
         let (i, w) = ((f.floor() as usize).min(FRAMES - 1), (f - f.floor().min((FRAMES - 1) as f64)) as f32);
@@ -108,6 +122,16 @@ impl Scene {
         let frames = self.frames(step);
         let x: Vec<[f32; 3]> = frames[i].iter().zip(&frames[i + 1]).map(|(a, b)| [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w]).collect();
         let m = &self.model;
+        let ((st, ct), (ss, cs)) = ((turned.sin() as f32, turned.cos() as f32), (stand.sin() as f32, stand.cos() as f32));
+        let mut x: Vec<[f32; 3]> = x.iter().map(|p| {
+            let q = [p[0] * ct + p[2] * st, p[1], -p[0] * st + p[2] * ct];
+            [q[0], q[1] * cs - q[2] * ss, q[1] * ss + q[2] * cs]
+        }).collect();
+        // the paper rests on the table
+        let floor = x.iter().map(|p| p[2]).fold(f32::MAX, f32::min);
+        for p in &mut x {
+            p[2] -= floor;
+        }
         // paper has thickness: every face moves along its normal by its level in the stack, and
         // a strip along each crease joins the two faces it folds: the spine of the fold
         let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
