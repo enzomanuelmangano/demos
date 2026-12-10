@@ -14,6 +14,17 @@ pub fn smooth(t: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// A pose of the paper without thickness (`Scene::posed`): the model's vertices, the step it
+/// is in, and how far through the step's motion and through the step it is.
+pub struct Posed {
+    pub x: Vec<[f32; 3]>,
+    pub step: usize,
+    pub eased: f64,
+    pub t: f64,
+    /// Which way the stack's up points, turned and stood as the pose is.
+    pub up: [f32; 3],
+}
+
 pub struct Scene {
     pub crane: Crane,
     pub model: Model,
@@ -135,9 +146,9 @@ impl Scene {
         out
     }
 
-    /// The mesh at `at`, as vertex floats (three vertices per triangle).
-    /// Returns the time on the states' clock (state `n` is reached at `n`).
-    pub fn vertices(&mut self, at: f64, gap: f64, lift: f32, out: &mut Vec<f32>) -> f32 {
+    /// The paper's pose at `at`, without thickness: where each vertex of the model is, turned
+    /// and stood as the step has it and resting on the table (or `lift` above it). Sets `fit`.
+    pub fn posed(&mut self, at: f64, lift: f32) -> Posed {
         let steps = self.crane.steps.len();
         let at = at.clamp(0.0, steps as f64);
         let step = (at.floor() as usize).min(steps - 1);
@@ -154,7 +165,6 @@ impl Scene {
         let eased = if last && t <= 0.5 { 0.5 * smooth(((t / 0.5 - 0.3) / 0.7).clamp(0.0, 1.0)) } else { t * t * (3.0 - 2.0 * t) };
         let f = eased * FRAMES as f64;
         let (i, w) = ((f.floor() as usize).min(FRAMES - 1), (f - f.floor().min((FRAMES - 1) as f64)) as f32);
-        let (from, to) = (self.crane.steps[step].from, self.crane.steps[step].to);
         let frames = &self.baked[step];
         let mut x: Vec<[f32; 3]> = frames[i].iter().zip(&frames[i + 1]).map(|(a, b)| [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w]).collect();
         // the body fills out as the wings come level
@@ -164,7 +174,6 @@ impl Scene {
                 p[2] += d * fill;
             }
         }
-        let m = &self.model;
         let ((st, ct), (ss, cs)) = ((turned.sin() as f32, turned.cos() as f32), (stand.sin() as f32, stand.cos() as f32));
         // posed, and resting on the table (or `lift` above it)
         let pose = |x: &[[f32; 3]]| -> Vec<[f32; 3]> {
@@ -178,7 +187,7 @@ impl Scene {
             }
             x
         };
-        let mut x = pose(&x);
+        let x = pose(&x);
         // the camera frames the fold's two ends and glides between them, so paper in flight
         // does not push it around; the last step ends in the air, and is framed as it is
         let reach = |x: &[[f32; 3]]| {
@@ -195,6 +204,15 @@ impl Scene {
         let (a, b) = (reach(&pose(&frames[0])), if step + 1 == steps { reach(&x) } else { reach(&pose(&frames[FRAMES])) });
         let e = if last { smooth((t / 0.5).min(1.0)) as f32 } else { eased as f32 };
         self.fit = ([a.0[0] + (b.0[0] - a.0[0]) * e, a.0[1] + (b.0[1] - a.0[1]) * e, a.0[2] + (b.0[2] - a.0[2]) * e], a.1 + (b.1 - a.1) * e);
+        Posed { x, step, eased, t, up: [st, -ct * ss, ct * cs] }
+    }
+
+    /// The mesh at `at`, as vertex floats (three vertices per triangle).
+    /// Returns the time on the states' clock (state `n` is reached at `n`).
+    pub fn vertices(&mut self, at: f64, gap: f64, lift: f32, out: &mut Vec<f32>) -> f32 {
+        let Posed { mut x, step, eased, t, .. } = self.posed(at, lift);
+        let (from, to) = (self.crane.steps[step].from, self.crane.steps[step].to);
+        let m = &self.model;
         // paper has thickness: every face moves along its normal by its level in the stack, and
         // a strip along each crease joins the two faces it folds: the spine of the fold
         let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];

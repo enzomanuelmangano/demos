@@ -54,7 +54,7 @@ struct View {
 
 impl Default for View {
     fn default() -> Self {
-        View { at: 0.0, yaw: 20.0, pitch: 42.0, zoom: 1.0, gap: 0.0035, auto: true, lift: 0.0, debug: 0.0, live: 0 }
+        View { at: 0.0, yaw: 20.0, pitch: 42.0, zoom: 1.0, gap: 0.00015, auto: true, lift: 0.0, debug: 0.0, live: 0 }
     }
 }
 

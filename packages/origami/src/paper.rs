@@ -104,12 +104,18 @@ pub struct Paper {
     /// How much of their stiffness the creases put into reaching their aim: 1 when the creases
     /// lead the fold, less while a hand leads and they only follow.
     pub drive: f64,
+    /// Where each vertex is led, and how much of the way there it goes in a small step (0: it
+    /// is not led; then hands and creases move the paper). Led paper is not pulled flat or
+    /// folded by its creases: what leads it is already flat faces folding on their creases.
+    pub target: Vec<V3>,
+    pub guide: f64,
     /// The vertices of each flat piece (the faces between the creases made so far), and its
     /// middle on the sheet (by mass).
     pub faces: Vec<Vec<u32>>,
     centre: Vec<V2>,
     /// Paper near paper: a vertex, a triangle, the distance to keep, and the side of the
-    /// triangle the vertex is on (0 while it is beside it, not over it).
+    /// triangle the vertex is on (0 while it is beside it, not over it; 2 or -2 when a rule
+    /// told the side).
     pub near: Vec<(u32, u32, f64, f64)>,
     side: HashMap<(u32, u32), f64>,
     prev: Vec<V3>,
@@ -218,7 +224,7 @@ impl Paper {
             let c = f.iter().fold([0.0, 0.0], |c, &v| [c[0] + rest[v as usize][0] * mass[v as usize], c[1] + rest[v as usize][1] * mass[v as usize]]);
             [c[0] / m, c[1] / m]
         }).collect();
-        Paper { params, prev: x.clone(), v: vec![[0.0; 3]; n], w: mass.iter().map(|m| 1.0 / m).collect(), held: vec![None; n], carried: vec![None; n], drive: 1.0, faces, centre, near: Vec::new(), side: HashMap::new(), rest, x, tris, tri_face, vert_face, edges, bends }
+        Paper { params, prev: x.clone(), v: vec![[0.0; 3]; n], w: mass.iter().map(|m| 1.0 / m).collect(), held: vec![None; n], carried: vec![None; n], drive: 1.0, target: x.clone(), guide: 0.0, faces, centre, near: Vec::new(), side: HashMap::new(), rest, x, tris, tri_face, vert_face, edges, bends }
     }
 
     /// Makes the creases a step needs: a crease of the pattern is only paper until the first
@@ -306,15 +312,28 @@ impl Paper {
 
     /// One frame of `dt` seconds.
     pub fn step(&mut self, dt: f64) {
+        self.step_ruled(dt, &|_, _| None);
+    }
+
+    /// One frame of `dt` seconds, with a rule that says which side of a triangle a vertex
+    /// belongs on where it knows (1: the side its normal points to, -1 the other); where it
+    /// does not, the side is the one the vertex was first seen on.
+    pub fn step_ruled(&mut self, dt: f64, rule: &dyn Fn(usize, usize) -> Option<f64>) {
         let p = self.params;
         let h = dt / p.substeps as f64;
         let floor = p.thickness / 2.0;
-        self.find_near();
+        self.find_near(rule);
+        let led = self.guide > 0.0;
         for _ in 0..p.substeps {
             for i in 0..self.x.len() {
                 self.prev[i] = self.x[i];
                 self.v[i][2] -= p.gravity * h;
                 self.x[i] = add(self.x[i], mul(self.v[i], h));
+            }
+            if led {
+                for i in 0..self.x.len() {
+                    self.x[i] = add(self.x[i], mul(sub(self.target[i], self.x[i]), self.guide));
+                }
             }
             // a hand flat on the paper: it keeps what it holds from sliding, and presses it down
             // on whatever is under it (it does not hold it up in the air)
@@ -333,7 +352,7 @@ impl Paper {
                 }
             }
             // the paper bends, and folds on its creases
-            for b in &self.bends {
+            for b in self.bends.iter().filter(|_| !led) {
                 let (theta, g) = dihedral(&self.x, &b.h);
                 let ids = [b.h.a as usize, b.h.b as usize, b.h.p as usize, b.h.q as usize];
                 let mut c = theta - b.aim;
@@ -353,7 +372,7 @@ impl Paper {
                 }
             }
             // its faces are flat, unless something bends them
-            if p.flat > 0.0 {
+            if p.flat > 0.0 && !led {
                 for (f, c) in self.faces.iter().zip(&self.centre) {
                     let (mut m, mut cx) = (0.0, [0.0; 3]);
                     for &v in f {
@@ -409,6 +428,7 @@ impl Paper {
             // it does not pass through itself
             for k in 0..self.near.len() {
                 let (v, ti, gap, side) = self.near[k];
+                let (told, side) = (side.abs() > 1.5, side.clamp(-1.0, 1.0));
                 let (v, t) = (v as usize, self.tris[ti as usize].map(|i| i as usize));
                 let (c, bary) = closest(self.x[v], [self.x[t[0]], self.x[t[1]], self.x[t[2]]]);
                 let u = sub(self.x[v], c);
@@ -417,7 +437,10 @@ impl Paper {
                 let d = len(u);
                 // on the side it came from: kept `gap` away; through to the other: brought back
                 // (beside it, past one of its edges, there is no side to be on: only a distance)
-                let over = bary.iter().all(|&b| b > 1e-4);
+                // (right at its edge or corner it is still over it: sheets folded on the same
+                // line have their points one exactly above the other)
+                let beside = len(sub(u, mul(n, dot(u, n))));
+                let over = bary.iter().all(|&b| b > 1e-4) || (told && beside < 0.5 * gap);
                 let (dir, dist) = if over && side != 0.0 && dot(u, n) < 0.0 { (n, dot(u, n)) } else if d > 1e-9 { (mul(u, 1.0 / d), d) } else if side != 0.0 { (n, 0.0) } else { continue };
                 if dist >= gap {
                     continue;
@@ -427,7 +450,8 @@ impl Paper {
                 if ws <= 0.0 {
                     continue;
                 }
-                let push = (gap - dist) / ws;
+                // (brought back a part of a sheet's thickness at a time, not thrown)
+                let push = (gap - dist).min(0.25 * p.thickness) / ws;
                 // and paper rubs on paper: some of the sliding since the step began is taken back
                 let slid = sub(sub(self.x[v], self.prev[v]), add(add(mul(sub(self.x[t[0]], self.prev[t[0]]), bary[0]), mul(sub(self.x[t[1]], self.prev[t[1]]), bary[1])), mul(sub(self.x[t[2]], self.prev[t[2]]), bary[2])));
                 let slid = sub(slid, mul(dir, dot(slid, dir)));
@@ -456,7 +480,7 @@ impl Paper {
     /// Finds the paper that is near other paper (within `reach` of touching), and which side of
     /// it each point is on: remembered from when it first came near, so a point cannot end up on
     /// the far side of a sheet without having been seen to go round it.
-    fn find_near(&mut self) {
+    fn find_near(&mut self, rule: &dyn Fn(usize, usize) -> Option<f64>) {
         let p = self.params;
         let range = p.thickness + p.reach;
         let cell = (range * 2.0).max(1e-3);
@@ -503,8 +527,10 @@ impl Paper {
                 let n = cross(sub(q[1], q[0]), sub(q[2], q[0]));
                 let over = dot(u, n) / (len(n) * d).max(1e-12);
                 let inside = bary.iter().all(|&b| b > 1e-6);
-                let s = match self.side.get(&(v as u32, ti)) {
-                    Some(&s) if s != 0.0 => s,
+                let s = match (rule(v, ti as usize), self.side.get(&(v as u32, ti))) {
+                    // (twice as sure: it is told, not seen)
+                    (Some(s), _) => 2.0 * s,
+                    (None, Some(&s)) if s != 0.0 => s.clamp(-1.0, 1.0),
                     _ if inside || over.abs() > 0.5 => over.signum(),
                     _ => 0.0,
                 };
@@ -611,7 +637,11 @@ impl Meter {
             let q = paper.tris[ti as usize].map(|i| paper.x[i as usize]);
             let (c, bary) = closest(paper.x[v as usize], q);
             let u = sub(paper.x[v as usize], c);
-            if bary.iter().all(|&b| b > 1e-4) && side != 0.0 && dot(u, cross(sub(q[1], q[0]), sub(q[2], q[0]))) * side < 0.0 {
+            let n = cross(sub(q[1], q[0]), sub(q[2], q[0]));
+            let n = mul(n, 1.0 / len(n).max(1e-12));
+            let (told, side) = (side.abs() > 1.5, side.clamp(-1.0, 1.0));
+            let over = bary.iter().all(|&b| b > 1e-4) || (told && len(sub(u, mul(n, dot(u, n)))) < 0.5 * gap);
+            if over && side != 0.0 && dot(u, n) * side < 0.0 {
                 m.through += 1;
             } else if len(u) < gap * 0.9 {
                 m.pressed += 1;
