@@ -237,12 +237,12 @@ impl Scene {
 
 /// How long the paper takes to arrive when the demo opens.
 const ARRIVE_MS: f64 = 1400.0;
-/// Points of drag that fold one step.
-const DRAG: f64 = 230.0;
 /// Degrees the paper turns per point of sideways drag.
 const ORBIT: f64 = 0.3;
-/// The spring that brings a released drag to the nearest state: stiffness, per second squared.
-const SETTLE: f64 = 110.0;
+/// The spring that carries the paper to the step the arrows asked for: stiffness, per second
+/// squared. Critically damped, so it leaves at once, never overshoots and settles long and soft
+/// (a fold takes about a second, most of it in the first third).
+const FOLD: f64 = 30.0;
 
 #[derive(Default)]
 struct OrigamiCrane {
@@ -251,6 +251,8 @@ struct OrigamiCrane {
     /// The demo's own place in the fold (the lab's comes from its URL), and its speed, steps per second.
     at: f64,
     speed: f64,
+    /// The step the arrows asked for (the step count is the finished crane).
+    goal: f64,
     /// The turn a sideways drag has given the paper, degrees.
     orbit: f64,
     finger: Option<u32>,
@@ -333,13 +335,8 @@ impl OrigamiCrane {
     /// Moves the demo's fold on by `dt` seconds; whether it is still moving.
     fn advance(&mut self, dt: f64) -> bool {
         let end = self.end();
-        if self.finger.is_some() {
-            return true;
-        }
-        // a release glides to the state the paper was heading for, at most a step and a half away
-        let heading = self.at + (self.speed * 0.28).clamp(-1.5, 1.5);
-        let rest = if heading > end - 0.25 { end } else { heading.round().clamp(0.0, end.floor()) };
-        let pull = -SETTLE * (self.at - rest) - 2.0 * SETTLE.sqrt() * self.speed;
+        let rest = self.goal.clamp(0.0, end);
+        let pull = -FOLD * (self.at - rest) - 2.0 * FOLD.sqrt() * self.speed;
         self.speed += pull * dt;
         self.at += self.speed * dt;
         if self.at <= 0.0 || self.at >= end {
@@ -380,6 +377,9 @@ impl Surface for OrigamiCrane {
         let spec = inputs.first().and_then(|v| v.as_str()).unwrap_or("");
         self.lab = !spec.is_empty();
         self.view = if self.lab { parse(spec) } else { View::default() };
+        if let Some(Value::Number(goal)) = inputs.get(1) {
+            self.goal = goal.max(0.0);
+        }
         Ok(())
     }
 
@@ -404,33 +404,21 @@ impl Surface for OrigamiCrane {
             return;
         }
         match *event {
-            InputEvent::Pointer { id, phase, dx, dy, at_ms, .. } => match phase {
+            InputEvent::Pointer { id, phase, dx, at_ms, .. } => match phase {
                 PointerPhase::Down => {
                     self.finger = Some(id);
-                    self.speed = 0.0;
                     self.touched_ms = at_ms;
                 }
                 PointerPhase::Move if self.finger == Some(id) => {
-                    // a drag up folds on, as a page scrolls; sideways turns the paper
-                    let moved = -f64::from(dy) / DRAG;
-                    self.at = (self.at + moved).clamp(0.0, self.end());
+                    // a drag sideways turns the paper; the arrows fold it
                     self.orbit += f64::from(dx) * ORBIT;
-                    let dt = ((at_ms - self.touched_ms) / 1000.0).max(1.0 / 240.0);
-                    self.speed = self.speed * 0.6 + moved / dt * 0.4;
                     self.touched_ms = at_ms;
                 }
                 PointerPhase::Up | PointerPhase::Cancel if self.finger == Some(id) => {
                     self.finger = None;
-                    if at_ms - self.touched_ms > 90.0 {
-                        self.speed = 0.0;
-                    }
                 }
                 _ => {}
             },
-            InputEvent::Wheel { dy, .. } => {
-                self.at = (self.at + f64::from(dy) / (2.5 * DRAG)).clamp(0.0, self.end());
-                self.speed = 0.0;
-            }
             _ => {}
         }
     }
