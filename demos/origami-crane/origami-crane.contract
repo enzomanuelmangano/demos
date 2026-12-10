@@ -5,6 +5,17 @@
 // Haptics: selection as each fold is finished.
 use DemoEnv from "../env.contract"
 
+// The arrival: the paper fades up as it comes down onto the table (the canvas moves it), and the
+// caption rises into place a beat later. Both on cubic-bezier(0.19, 1, 0.22, 1): most of the way
+// at once, then a long settle.
+keyframes craneArrive
+  from opacity=0
+  to opacity=1
+
+keyframes craneCaption
+  from opacity=0 translate="0px 12px"
+  to opacity=1 translate="0px 0px"
+
 component OrigamiCrane
   props
     env: DemoEnv
@@ -17,9 +28,9 @@ component OrigamiCrane
   view
     column position="absolute" inset=0 background-color="#b8b5ad" testId="origami-crane"
       canvas surface=origami_crane("") message=heard position="absolute" top=0 left=0 width="100%" height="100%"
-        touch-action="none" testId="origami-crane-canvas"
+        touch-action="none" testId="origami-crane-canvas" animation="craneArrive 700ms cubic-bezier(0.19, 1, 0.22, 1) both"
         aria-label="Drag up to fold the crane, down to unfold it, sideways to turn it"
       column position="absolute" left=24 right=24 bottom=(env.safeBottom + 28) align-items="center"
-        pointer-events="none"
+        pointer-events="none" animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 350ms both"
         text caption font-size=15 font-weight=500 line-height="20px" letter-spacing="0.1px" color="rgba(30, 28, 24, 0.62)"
           text-align="center" testId="origami-crane-caption"

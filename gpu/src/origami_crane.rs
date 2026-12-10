@@ -48,13 +48,15 @@ struct View {
     /// Space between layers of the stack, model units.
     gap: f64,
     auto: bool,
+    /// How far above the table the paper is held.
+    lift: f64,
     /// A debug view of the shader (0 none).
     debug: f32,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { at: 0.0, yaw: 20.0, pitch: 42.0, zoom: 1.0, gap: 0.006, auto: true, debug: 0.0 }
+        View { at: 0.0, yaw: 20.0, pitch: 42.0, zoom: 1.0, gap: 0.0035, auto: true, lift: 0.0, debug: 0.0 }
     }
 }
 
@@ -87,6 +89,8 @@ struct Scene {
     crease: Vec<([[f32; 4]; 3], [f32; 4])>,
     /// The state each hinge is first folded in.
     born: Vec<f32>,
+    /// What the camera frames: a centre and the paper's reach from it.
+    fit: ([f32; 3], f32),
 }
 
 impl Scene {
@@ -121,12 +125,12 @@ impl Scene {
             let d = |v: usize| std::array::from_fn(|k| near.get(k).map_or(1e3, |line| far(p[v], *line) as f32));
             ([d(0), d(1), d(2)], std::array::from_fn(|k| near.get(k).map_or(1e3, |line| line.2)))
         }).collect();
-        Scene { crane, model, baked, crease, born }
+        Scene { crane, model, baked, crease, born, fit: ([0.0; 3], 1.0) }
     }
 
     /// The mesh at `at`, as vertex floats (three vertices per triangle).
     /// Returns the time on the states' clock (state `n` is reached at `n`).
-    fn vertices(&mut self, at: f64, gap: f64, out: &mut Vec<f32>) -> f32 {
+    fn vertices(&mut self, at: f64, gap: f64, lift: f32, out: &mut Vec<f32>) -> f32 {
         let steps = self.crane.steps.len();
         let at = at.clamp(0.0, steps as f64);
         let step = (at.floor() as usize).min(steps - 1);
@@ -146,15 +150,35 @@ impl Scene {
         let x: Vec<[f32; 3]> = frames[i].iter().zip(&frames[i + 1]).map(|(a, b)| [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w]).collect();
         let m = &self.model;
         let ((st, ct), (ss, cs)) = ((turned.sin() as f32, turned.cos() as f32), (stand.sin() as f32, stand.cos() as f32));
-        let mut x: Vec<[f32; 3]> = x.iter().map(|p| {
-            let q = [p[0] * ct + p[2] * st, p[1], -p[0] * st + p[2] * ct];
-            [q[0], q[1] * cs - q[2] * ss, q[1] * ss + q[2] * cs]
-        }).collect();
-        // the paper rests on the table
-        let floor = x.iter().map(|p| p[2]).fold(f32::MAX, f32::min);
-        for p in &mut x {
-            p[2] -= floor;
-        }
+        // posed, and resting on the table (or `lift` above it)
+        let pose = |x: &[[f32; 3]]| -> Vec<[f32; 3]> {
+            let mut x: Vec<[f32; 3]> = x.iter().map(|p| {
+                let q = [p[0] * ct + p[2] * st, p[1], -p[0] * st + p[2] * ct];
+                [q[0], q[1] * cs - q[2] * ss, q[1] * ss + q[2] * cs]
+            }).collect();
+            let floor = x.iter().map(|p| p[2]).fold(f32::MAX, f32::min);
+            for p in &mut x {
+                p[2] += lift - floor;
+            }
+            x
+        };
+        let x = pose(&x);
+        // the camera frames the fold's two ends and glides between them, so paper in flight
+        // does not push it around; the last step ends in the air, and is framed as it is
+        let reach = |x: &[[f32; 3]]| {
+            let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for p in x {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            }
+            let c = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
+            (c, x.iter().map(|p| ((p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) + (p[2] - c[2]).powi(2)).sqrt()).fold(1e-3, f32::max))
+        };
+        let (a, b) = (reach(&pose(&frames[0])), if step + 1 == steps { reach(&x) } else { reach(&pose(&frames[FRAMES])) });
+        let e = if step + 1 == steps { smooth((t / 0.5).min(1.0)) as f32 } else { eased as f32 };
+        self.fit = ([a.0[0] + (b.0[0] - a.0[0]) * e, a.0[1] + (b.0[1] - a.0[1]) * e, a.0[2] + (b.0[2] - a.0[2]) * e], a.1 + (b.1 - a.1) * e);
         // paper has thickness: every face moves along its normal by its level in the stack, and
         // a strip along each crease joins the two faces it folds: the spine of the fold
         let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -211,6 +235,8 @@ impl Scene {
     }
 }
 
+/// How long the paper takes to arrive when the demo opens.
+const ARRIVE_MS: f64 = 1400.0;
 /// Points of drag that fold one step.
 const DRAG: f64 = 230.0;
 /// Degrees the paper turns per point of sideways drag.
@@ -230,6 +256,8 @@ struct OrigamiCrane {
     finger: Option<u32>,
     touched_ms: f64,
     stepped_ms: Option<f64>,
+    /// When the demo first drew.
+    born_ms: Option<f64>,
     /// The step last announced.
     said: Option<usize>,
     posted: Vec<String>,
@@ -428,7 +456,12 @@ impl Surface for OrigamiCrane {
             }
             // the camera comes down to the crane as it stands up
             let stood = smooth(((self.at - (self.end() - 0.5)) / 0.5).clamp(0.0, 1.0));
-            self.view = View { at: self.at, yaw: 20.0 + self.orbit, pitch: 44.0 - 24.0 * stood, auto: false, ..View::default() };
+            // the paper arrives: it comes down onto the table as the camera closes in and comes round,
+            // most of the way in the first fifth of the time (the curve of cubic-bezier(0.19, 1, 0.22, 1))
+            let age = (frame.now_ms - *self.born_ms.get_or_insert(frame.now_ms)) / ARRIVE_MS;
+            let here = if age >= 1.0 { 1.0 } else { 1.0 - (2.0f64).powf(-10.0 * age.max(0.0)) };
+            moving |= age < 1.0;
+            self.view = View { at: self.at, yaw: 20.0 + self.orbit - 22.0 * (1.0 - here), pitch: 44.0 - 24.0 * stood + 10.0 * (1.0 - here), zoom: 0.82 + 0.18 * here, lift: 0.9 * (1.0 - here), auto: false, ..View::default() };
         }
         let scene = self.scene.as_mut().unwrap();
         let steps = scene.crane.steps.len() as f64;
@@ -440,7 +473,8 @@ impl Surface for OrigamiCrane {
             let whole = beat.rem_euclid(steps + 1.5);
             view.at = if whole >= steps { steps } else { whole.floor() + ((whole - whole.floor()) / (1600.0 / 2100.0)).min(1.0) };
         }
-        let clock = scene.vertices(view.at, view.gap, &mut self.vertices);
+        let clock = scene.vertices(view.at, view.gap, view.lift as f32, &mut self.vertices);
+        let fit = scene.fit;
         let paper = (self.vertices.len() / STRIDE) as u32;
         let (centre, reach) = bounds(&self.vertices);
         // the table, just under the paper
@@ -456,7 +490,7 @@ impl Surface for OrigamiCrane {
         }
         queue.write_buffer(&gpu.mesh, 0, bytes);
         let aspect = size.0 as f32 / size.1 as f32;
-        let (m, eye) = camera(&view, centre, reach, aspect);
+        let (m, eye) = camera(&view, fit.0, fit.1, aspect);
         let light = unit3([-0.52, -0.30, 0.80]);
         let (l, span) = sun(light, centre, reach);
         let srgb = gfx::srgb_flag(format);
@@ -472,7 +506,7 @@ impl Surface for OrigamiCrane {
             light: [light[0], light[1], light[2], view.debug],
             canvas: [size.0 as f32, size.1 as f32, frame.scale, srgb],
             shadow: [SHADOW as f32, span[1], span[0], clock],
-            focus: [centre[0], centre[1], centre[2], reach],
+            focus: [fit.0[0], fit.0[1], fit.0[2], fit.1],
         };
         queue.write_buffer(&gpu.uniforms, 0, &u.bytes());
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
