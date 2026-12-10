@@ -140,9 +140,11 @@ impl Scene {
         let turns = back(step) != (step > 0 && back(step - 1));
         let (turn, t) = if turns { (smooth((whole / TURN).min(1.0)), ((whole - TURN) / (1.0 - TURN)).max(0.0)) } else { (0.0, whole) };
         let turned = (if step > 0 && back(step - 1) { 1.0 } else { 0.0 } + turn) * std::f64::consts::PI;
-        // the last step stands the crane up as its wings come down
-        let stand = if step + 1 == steps { smooth((t / 0.5).min(1.0)) * std::f64::consts::FRAC_PI_2 } else { 0.0 };
-        let eased = t * t * (3.0 - 2.0 * t);
+        // the last step stands the crane up, then its wings come down to level (half way through
+        // the step); the two overlap a little, so it reads as one gesture
+        let last = step + 1 == steps;
+        let stand = if last { stood(t) * std::f64::consts::FRAC_PI_2 } else { 0.0 };
+        let eased = if last && t <= 0.5 { 0.5 * smooth(((t / 0.5 - 0.3) / 0.7).clamp(0.0, 1.0)) } else { t * t * (3.0 - 2.0 * t) };
         let f = eased * FRAMES as f64;
         let (i, w) = ((f.floor() as usize).min(FRAMES - 1), (f - f.floor().min((FRAMES - 1) as f64)) as f32);
         let (from, to) = (self.crane.steps[step].from, self.crane.steps[step].to);
@@ -162,7 +164,7 @@ impl Scene {
             }
             x
         };
-        let x = pose(&x);
+        let mut x = pose(&x);
         // the camera frames the fold's two ends and glides between them, so paper in flight
         // does not push it around; the last step ends in the air, and is framed as it is
         let reach = |x: &[[f32; 3]]| {
@@ -177,7 +179,7 @@ impl Scene {
             (c, x.iter().map(|p| ((p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) + (p[2] - c[2]).powi(2)).sqrt()).fold(1e-3, f32::max))
         };
         let (a, b) = (reach(&pose(&frames[0])), if step + 1 == steps { reach(&x) } else { reach(&pose(&frames[FRAMES])) });
-        let e = if step + 1 == steps { smooth((t / 0.5).min(1.0)) as f32 } else { eased as f32 };
+        let e = if last { smooth((t / 0.5).min(1.0)) as f32 } else { eased as f32 };
         self.fit = ([a.0[0] + (b.0[0] - a.0[0]) * e, a.0[1] + (b.0[1] - a.0[1]) * e, a.0[2] + (b.0[2] - a.0[2]) * e], a.1 + (b.1 - a.1) * e);
         // paper has thickness: every face moves along its normal by its level in the stack, and
         // a strip along each crease joins the two faces it folds: the spine of the fold
@@ -204,6 +206,12 @@ impl Scene {
             let up = ((side(from) + (side(to) - side(from)) * eased) * gap) as f32;
             let n = unit(lift[face]);
             lift[face] = [n[0] * up, n[1] * up, n[2] * up];
+        }
+        // the stack rests on the table by its lowest layer, not by its middle
+        let low = m.tris.iter().enumerate().flat_map(|(ti, t)| t.iter().map(move |&v| (ti, v as usize))).map(|(ti, v)| x[v][2] + lift[m.tri_face[ti] as usize][2]).fold(f32::MAX, f32::min);
+        let rest = x.iter().map(|p| p[2]).fold(f32::MAX, f32::min) - low;
+        for p in &mut x {
+            p[2] += rest;
         }
         out.clear();
         let mut emit = |p: [[f32; 3]; 3], paper: [[f64; 2]; 3], depth: f32, (crease, born): ([[f32; 4]; 3], [f32; 4])| {
@@ -233,6 +241,11 @@ impl Scene {
         }
         (from as f64 + t.min(1.0)) as f32
     }
+}
+
+/// How far the crane has stood up, through the first part of the last step's `t`.
+fn stood(t: f64) -> f64 {
+    smooth((t / 0.5 / 0.55).clamp(0.0, 1.0))
 }
 
 /// How long the paper takes to arrive when the demo opens.
@@ -442,14 +455,12 @@ impl Surface for OrigamiCrane {
             if !moving {
                 self.stepped_ms = None;
             }
-            // the camera comes down to the crane as it stands up
-            let stood = smooth(((self.at - (self.end() - 0.5)) / 0.5).clamp(0.0, 1.0));
             // the paper arrives: it comes down onto the table as the camera closes in and comes round,
             // most of the way in the first fifth of the time (the curve of cubic-bezier(0.19, 1, 0.22, 1))
             let age = (frame.now_ms - *self.born_ms.get_or_insert(frame.now_ms)) / ARRIVE_MS;
             let here = if age >= 1.0 { 1.0 } else { 1.0 - (2.0f64).powf(-10.0 * age.max(0.0)) };
             moving |= age < 1.0;
-            self.view = View { at: self.at, yaw: 20.0 + self.orbit - 22.0 * (1.0 - here), pitch: 44.0 - 24.0 * stood + 10.0 * (1.0 - here), zoom: 0.82 + 0.18 * here, lift: 0.9 * (1.0 - here), auto: false, ..View::default() };
+            self.view = View { at: self.at, yaw: 20.0 + self.orbit - 22.0 * (1.0 - here), pitch: 44.0 + 10.0 * (1.0 - here), zoom: 0.82 + 0.18 * here, lift: 0.9 * (1.0 - here), auto: false, ..View::default() };
         }
         let scene = self.scene.as_mut().unwrap();
         let steps = scene.crane.steps.len() as f64;
@@ -461,6 +472,11 @@ impl Surface for OrigamiCrane {
             let whole = beat.rem_euclid(steps + 1.5);
             view.at = if whole >= steps { steps } else { whole.floor() + ((whole - whole.floor()) / (1600.0 / 2100.0)).min(1.0) };
         }
+        // as the crane stands up the camera comes down and round to three quarters, where both
+        // wings and the neck show
+        let up = stood((view.at - (steps - 1.0)).max(0.0));
+        view.yaw += 25.0 * up;
+        view.pitch += 7.0 * up;
         let clock = scene.vertices(view.at, view.gap, view.lift as f32, &mut self.vertices);
         let fit = scene.fit;
         let paper = (self.vertices.len() / STRIDE) as u32;

@@ -106,7 +106,7 @@ fn tap(uv: vec2<f32>) -> f32 {
 // widens it (for the sky's share of the light).
 fn lit(p: vec3<f32>, frag: vec2<f32>, spread: f32) -> f32 {
     let s = light_space(p);
-    if (s.x <= 0.0 || s.x >= 1.0 || s.y <= 0.0 || s.y >= 1.0) { return 1.0; }
+    if (s.x <= 0.0 || s.x >= 1.0 || s.y <= 0.0 || s.y >= 1.0 || s.z >= 0.999) { return 1.0; }
     let texel = 1.0 / u.shadow.x;
     let bias = 0.0025 / u.shadow.y;
     let turn = ign(frag) * 6.2831853;
