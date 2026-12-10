@@ -110,6 +110,34 @@ impl Canvas {
         }
     }
 
+    /// Draws any triangle mesh (a simulated sheet) into a tile: dyed side red, the other white,
+    /// shaded by the normals given per vertex (flat per triangle if none).
+    pub fn mesh(&mut self, x: &[V3], tris: &[[u32; 3]], cam: &Camera, tile: (usize, usize, usize, usize)) {
+        let (ox, oy, tw, th) = tile;
+        let f = norm(sub(cam.target, cam.eye));
+        let r = norm(cross(f, cam.up));
+        let u = cross(r, f);
+        let scale = th as f64 / (2.0 * cam.half);
+        let dist = dot(sub(cam.target, cam.eye), f);
+        let project = |p: V3| -> (f64, f64, f64) {
+            let d = sub(p, cam.eye);
+            let depth = dot(d, f);
+            let persp = dist / depth.max(0.1);
+            (ox as f64 + tw as f64 / 2.0 + dot(d, r) * scale * persp, oy as f64 + th as f64 / 2.0 - dot(d, u) * scale * persp, depth)
+        };
+        let light = norm([-0.35, -0.5, 0.8]);
+        for z in &mut self.z {
+            *z = f64::MAX;
+        }
+        for t in tris {
+            let p = [x[t[0] as usize], x[t[1] as usize], x[t[2] as usize]];
+            let n = norm(cross(sub(p[1], p[0]), sub(p[2], p[0])));
+            let base = if dot(n, f) < 0.0 { [222.0, 78.0, 60.0] } else { [246.0, 243.0, 236.0] };
+            let lit = 0.5 + 0.5 * dot(n, light).abs();
+            self.tri([project(p[0]), project(p[1]), project(p[2])], [(base[0] * lit) as u8, (base[1] * lit) as u8, (base[2] * lit) as u8], tile);
+        }
+    }
+
     fn tri(&mut self, s: [(f64, f64, f64); 3], col: [u8; 3], tile: (usize, usize, usize, usize)) {
         let (ox, oy, tw, th) = tile;
         let minx = s.iter().map(|p| p.0).fold(f64::MAX, f64::min).floor().max(ox as f64) as usize;
