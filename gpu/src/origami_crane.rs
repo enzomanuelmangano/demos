@@ -15,15 +15,17 @@ use origami::mesh::Model;
 use origami::sim::{Fold, Params, Solver};
 
 use crate::{gfx, shaders};
-use shaders::origami_crane::{entry, module, Uniforms, GROUP_0, U};
+use shaders::origami_crane::{entry, module, Uniforms, GROUP_0, SHADOW_MAP, U};
+use shaders::origami_crane_shadow as caster;
 
 const SAMPLES: u32 = 4;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 /// Frames solved per step.
 const FRAMES: usize = 24;
-const BACKDROP: wgpu::Color = wgpu::Color { r: 0.86, g: 0.85, b: 0.82, a: 1.0 };
-/// Floats per vertex: position, normal, (paper xy, depth in the stack, unused).
-const STRIDE: usize = 10;
+/// Floats per vertex: position, normal, (paper xy, depth in the stack, 1 on the table), distance to two creases.
+const STRIDE: usize = 12;
+/// Texels across the shadow map.
+const SHADOW: u32 = 2048;
 
 /// The share of a step a turn of the paper takes.
 const TURN: f64 = 0.3;
@@ -47,11 +49,13 @@ struct View {
     /// Space between layers of the stack, model units.
     gap: f64,
     auto: bool,
+    /// A debug view of the shader (0 none).
+    debug: f32,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { at: 0.0, yaw: 20.0, pitch: 42.0, zoom: 1.0, gap: 0.006, auto: true }
+        View { at: 0.0, yaw: 20.0, pitch: 42.0, zoom: 1.0, gap: 0.006, auto: true, debug: 0.0 }
     }
 }
 
@@ -67,6 +71,7 @@ fn parse(spec: &str) -> View {
             "z" => v.zoom = n.max(0.05),
             "g" => v.gap = n / 1000.0,
             "a" => v.auto = true,
+            "d" => v.debug = n as f32,
             _ => {}
         }
     }
@@ -78,6 +83,9 @@ struct Scene {
     model: Model,
     /// `[step][frame][vertex]`, solved on demand.
     baked: Vec<Option<Vec<Vec<[f32; 3]>>>>,
+    /// For each triangle, the distance from each of its vertices to the two creases of its
+    /// face nearest to it, on the paper.
+    crease: Vec<[[f32; 2]; 3]>,
 }
 
 impl Scene {
@@ -85,7 +93,25 @@ impl Scene {
         let crane = crane(Shape::default());
         let model = Model::build(&crane.sheet);
         let baked = vec![None; crane.steps.len()];
-        Scene { crane, model, baked }
+        let mut lines: Vec<Vec<([f64; 2], [f64; 2])>> = vec![Vec::new(); model.faces];
+        for h in model.hinges.iter().filter(|h| h.fa != h.fb) {
+            let line = (model.paper[h.p as usize], model.paper[h.q as usize]);
+            lines[h.fa as usize].push(line);
+            lines[h.fb as usize].push(line);
+        }
+        let far = |p: [f64; 2], (a, b): ([f64; 2], [f64; 2])| {
+            let (d, v) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+            (d[0] * v[1] - d[1] * v[0]).abs() / (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-12)
+        };
+        let crease = model.tris.iter().zip(&model.tri_face).map(|(tri, &face)| {
+            let p = [model.paper[tri[0] as usize], model.paper[tri[1] as usize], model.paper[tri[2] as usize]];
+            let centre = [(p[0][0] + p[1][0] + p[2][0]) / 3.0, (p[0][1] + p[1][1] + p[2][1]) / 3.0];
+            let mut near = lines[face as usize].clone();
+            near.sort_by(|a, b| far(centre, *a).total_cmp(&far(centre, *b)));
+            let d = |k: usize, v: usize| near.get(k).map_or(1e3, |line| far(p[v], *line) as f32);
+            [[d(0, 0), d(1, 0)], [d(0, 1), d(1, 1)], [d(0, 2), d(1, 2)]]
+        }).collect();
+        Scene { crane, model, baked, crease }
     }
 
     fn frames(&mut self, step: usize) -> &Vec<Vec<[f32; 3]>> {
@@ -159,16 +185,16 @@ impl Scene {
             lift[face] = [n[0] * up, n[1] * up, n[2] * up];
         }
         out.clear();
-        let mut emit = |p: [[f32; 3]; 3], paper: [[f64; 2]; 3], depth: f32| {
+        let mut emit = |p: [[f32; 3]; 3], paper: [[f64; 2]; 3], depth: f32, crease: [[f32; 2]; 3]| {
             let n = unit(cross(sub(p[1], p[0]), sub(p[2], p[0])));
             for k in 0..3 {
-                out.extend_from_slice(&[p[k][0], p[k][1], p[k][2], n[0], n[1], n[2], paper[k][0] as f32, paper[k][1] as f32, depth, 0.0]);
+                out.extend_from_slice(&[p[k][0], p[k][1], p[k][2], n[0], n[1], n[2], paper[k][0] as f32, paper[k][1] as f32, depth, 0.0, crease[k][0], crease[k][1]]);
             }
         };
         for (ti, tri) in m.tris.iter().enumerate() {
             let face = m.tri_face[ti] as usize;
             let v = |k: usize| tri[k] as usize;
-            emit([add(x[v(0)], lift[face]), add(x[v(1)], lift[face]), add(x[v(2)], lift[face])], [m.paper[v(0)], m.paper[v(1)], m.paper[v(2)]], depth[face]);
+            emit([add(x[v(0)], lift[face]), add(x[v(1)], lift[face]), add(x[v(2)], lift[face])], [m.paper[v(0)], m.paper[v(1)], m.paper[v(2)]], depth[face], self.crease[ti]);
         }
         for h in &m.hinges {
             let (p, q, fa, fb) = (h.p as usize, h.q as usize, h.fa as usize, h.fb as usize);
@@ -178,8 +204,8 @@ impl Scene {
             }
             let (pa, qa, pb, qb) = (add(x[p], lift[fa]), add(x[q], lift[fa]), add(x[p], lift[fb]), add(x[q], lift[fb]));
             let shade = (depth[fa] + depth[fb]) / 2.0;
-            emit([qa, pa, pb], [m.paper[q], m.paper[p], m.paper[p]], shade);
-            emit([qa, pb, qb], [m.paper[q], m.paper[p], m.paper[q]], shade);
+            emit([qa, pa, pb], [m.paper[q], m.paper[p], m.paper[p]], shade, [[0.0, 1e3]; 3]);
+            emit([qa, pb, qb], [m.paper[q], m.paper[p], m.paper[q]], shade, [[0.0, 1e3]; 3]);
         }
     }
 }
@@ -206,6 +232,9 @@ struct Gpu {
     capacity: u64,
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
+    shadow: wgpu::TextureView,
+    shadow_pipeline: wgpu::RenderPipeline,
+    shadow_bind: wgpu::BindGroup,
 }
 
 type M4 = [[f32; 4]; 4];
@@ -238,7 +267,7 @@ fn camera(view: &View, target: [f32; 3], reach: f32, aspect: f32) -> (M4, [f32; 
     let look: M4 = [[r[0], r[1], r[2], -dot(r, eye)], [up[0], up[1], up[2], -dot(up, eye)], [-f[0], -f[1], -f[2], dot(f, eye)], [0.0, 0.0, 0.0, 1.0]];
     // the paper's reach from the target fills the narrower side at zoom 1
     let half_w = reach * 1.12 * aspect.max(1.0) / view.zoom as f32;
-    let (near, far) = (1.0, 30.0);
+    let (near, far) = (1.0, 400.0);
     let sx = dist / half_w;
     let sy = sx * aspect;
     let proj: M4 = [[sx, 0.0, 0.0, 0.0], [0.0, sy, 0.0, 0.0], [0.0, 0.0, far / (near - far), near * far / (near - far)], [0.0, 0.0, -1.0, 0.0]];
@@ -287,6 +316,13 @@ impl Surface for OrigamiCrane {
             return view.auto;
         }
         scene.vertices(view.at, view.gap, &mut self.vertices);
+        let paper = (self.vertices.len() / STRIDE) as u32;
+        let (centre, reach) = bounds(&self.vertices);
+        // the table, just under the paper
+        let (far, under) = (150.0, -0.012);
+        for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            self.vertices.extend_from_slice(&[centre[0] + x * far, centre[1] + y * far, under, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1e3, 1e3]);
+        }
         let gpu = self.gpu.as_mut().unwrap();
         let bytes: &[u8] = bytes_of(&self.vertices);
         if gpu.capacity < bytes.len() as u64 {
@@ -295,17 +331,47 @@ impl Surface for OrigamiCrane {
         }
         queue.write_buffer(&gpu.mesh, 0, bytes);
         let aspect = size.0 as f32 / size.1 as f32;
-        let (centre, reach) = bounds(&self.vertices);
         let (m, eye) = camera(&view, centre, reach, aspect);
-        let u = Uniforms { m0: m[0], m1: m[1], m2: m[2], m3: m[3], eye: [eye[0], eye[1], eye[2], 0.0], light: [-0.35, -0.45, 0.82, 0.0], canvas: [size.0 as f32, size.1 as f32, frame.scale, gfx::srgb_flag(format)] };
+        let light = unit3([-0.52, -0.30, 0.80]);
+        let (l, span) = sun(light, centre, reach);
+        let srgb = gfx::srgb_flag(format);
+        let u = Uniforms {
+            m0: m[0],
+            m1: m[1],
+            m2: m[2],
+            m3: m[3],
+            l0: l[0],
+            l1: l[1],
+            l2: l[2],
+            eye: [eye[0], eye[1], eye[2], 0.0],
+            light: [light[0], light[1], light[2], view.debug],
+            canvas: [size.0 as f32, size.1 as f32, frame.scale, srgb],
+            shadow: [SHADOW as f32, span[1], span[0], 0.0],
+            focus: [centre[0], centre[1], centre[2], reach],
+        };
         queue.write_buffer(&gpu.uniforms, 0, &u.bytes());
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("origami crane shadow"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &gpu.shadow, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&gpu.shadow_pipeline);
+        pass.set_bind_group(0, &gpu.shadow_bind, &[]);
+        pass.set_vertex_buffer(0, gpu.mesh.slice(0..bytes.len() as u64));
+        pass.draw(0..paper, 0..1);
+        drop(pass);
+        // the sky above the table's far edge is the table's own far colour
+        let haze = if srgb > 0.5 { 0.045 } else { 0.24 };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("origami crane"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &gpu.color,
                 resolve_target: Some(target),
                 depth_slice: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(BACKDROP), store: wgpu::StoreOp::Discard },
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: haze, g: haze, b: haze, a: 1.0 }), store: wgpu::StoreOp::Discard },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &gpu.depth, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }), stencil_ops: None }),
             timestamp_writes: None,
@@ -315,11 +381,29 @@ impl Surface for OrigamiCrane {
         pass.set_pipeline(&gpu.pipeline);
         pass.set_bind_group(0, &gpu.bind, &[]);
         pass.set_vertex_buffer(0, gpu.mesh.slice(0..bytes.len() as u64));
-        pass.draw(0..(self.vertices.len() / STRIDE) as u32, 0..1);
+        pass.draw(0..paper + 6, 0..1);
         drop(pass);
         self.drawn = Some((view, size));
         view.auto
     }
+}
+
+fn unit3(v: [f32; 3]) -> [f32; 3] {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-9);
+    [v[0] / l, v[1] / l, v[2] / l]
+}
+
+/// The light's orthographic view of the paper (three rows: clip x, clip y, depth 0..1), and
+/// the world width and depth it spans.
+fn sun(light: [f32; 3], centre: [f32; 3], reach: f32) -> ([[f32; 4]; 3], [f32; 2]) {
+    let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let r = unit3(cross([0.0, 0.0, 1.0], light));
+    let up = cross(light, r);
+    let (half, deep) = (reach * 1.08, reach * 1.6);
+    let row = |axis: [f32; 3], scale: f32, shift: f32| [axis[0] * scale, axis[1] * scale, axis[2] * scale, shift - dot(axis, centre) * scale];
+    let away = [-light[0], -light[1], -light[2]];
+    ([row(r, 1.0 / half, 0.0), row(up, 1.0 / half, 0.0), row(away, 0.5 / deep, 0.5)], [2.0 * half, 2.0 * deep])
 }
 
 /// The centre of the mesh's box and the farthest vertex from it.
@@ -345,8 +429,49 @@ fn build(device: &wgpu::Device, format: wgpu::TextureFormat, generation: u32, si
     let shader = device.create_shader_module(module());
     let layout = device.create_bind_group_layout(&GROUP_0);
     let uniforms = device.create_buffer(&wgpu::BufferDescriptor { label: Some("origami crane uniforms"), size: Uniforms::SIZE as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("origami crane"), layout: &layout, entries: &[wgpu::BindGroupEntry { binding: U.binding, resource: uniforms.as_entire_binding() }] });
-    let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4];
+    let shadow = device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("origami crane shadow"),
+            size: wgpu::Extent3d { width: SHADOW, height: SHADOW, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+        .create_view(&Default::default());
+    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("origami crane"),
+        layout: &layout,
+        entries: &[wgpu::BindGroupEntry { binding: U.binding, resource: uniforms.as_entire_binding() }, wgpu::BindGroupEntry { binding: SHADOW_MAP.binding, resource: wgpu::BindingResource::TextureView(&shadow) }],
+    });
+    let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2];
+    let shadow_shader = device.create_shader_module(caster::module());
+    let shadow_layout = device.create_bind_group_layout(&caster::GROUP_0);
+    let shadow_bind = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("origami crane shadow"), layout: &shadow_layout, entries: &[wgpu::BindGroupEntry { binding: caster::U.binding, resource: uniforms.as_entire_binding() }] });
+    let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("origami crane shadow"),
+        layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("origami crane shadow"), bind_group_layouts: &[Some(&shadow_layout)], immediate_size: 0 })),
+        vertex: wgpu::VertexState {
+            module: &shadow_shader,
+            entry_point: Some(caster::entry::VS),
+            buffers: &[Some(wgpu::VertexBufferLayout { array_stride: (STRIDE * 4) as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attributes[..1] })],
+            compilation_options: Default::default(),
+        },
+        fragment: None,
+        primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: Default::default(),
+            bias: wgpu::DepthBiasState { constant: 2, slope_scale: 1.5, clamp: 0.0 },
+        }),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("origami crane"),
         layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("origami crane"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 })),
@@ -379,5 +504,5 @@ fn build(device: &wgpu::Device, format: wgpu::TextureFormat, generation: u32, si
     };
     let capacity = 1 << 16;
     let mesh = device.create_buffer(&wgpu::BufferDescriptor { label: Some("origami crane mesh"), size: capacity, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-    Gpu { format, generation, size, pipeline, uniforms, bind, mesh, capacity, color: layer("origami crane colour", format), depth: layer("origami crane depth", DEPTH) }
+    Gpu { format, generation, size, pipeline, uniforms, bind, mesh, capacity, color: layer("origami crane colour", format), depth: layer("origami crane depth", DEPTH), shadow, shadow_pipeline, shadow_bind }
 }

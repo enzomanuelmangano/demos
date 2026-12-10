@@ -1,25 +1,38 @@
-// Origami crane: the folded sheet as a mesh, lit as paper. One side dyed, the other white.
+// Origami crane: the folded sheet as a mesh, lit as paper on a table. One side dyed, the other
+// white; a key light with soft shadows that harden at contact, light through single sheets,
+// fibres, and creases that stay marked.
 struct Uniforms {
     // The view-projection matrix, by rows.
     m0: vec4<f32>,
     m1: vec4<f32>,
     m2: vec4<f32>,
     m3: vec4<f32>,
+    // The light's orthographic view, by rows (clip xy, depth 0..1).
+    l0: vec4<f32>,
+    l1: vec4<f32>,
+    l2: vec4<f32>,
     // The eye (xyz).
     eye: vec4<f32>,
-    // The key light's direction, toward the light (xyz); w: debug view.
+    // The key light's direction, toward the light (xyz).
     light: vec4<f32>,
     // Canvas size in device pixels, scale, whether the target encodes sRGB itself.
     canvas: vec4<f32>,
+    // Shadow map: texels across, world depth it spans, world width it spans, unused.
+    shadow: vec4<f32>,
+    // What the camera looks at (xyz) and the paper's reach from it.
+    focus: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var shadow_map: texture_depth_2d;
 
 struct In {
     @location(0) pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
-    // Paper xy, how deep in the stack (0 top .. 1 bottom), unused.
+    // Paper xy, how deep in the stack (0 top .. 1 bottom), 1 for the table.
     @location(2) paper: vec4<f32>,
+    // Distance on the paper to the two nearest creases.
+    @location(3) crease: vec2<f32>,
 };
 
 struct Out {
@@ -27,6 +40,7 @@ struct Out {
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) paper: vec4<f32>,
+    @location(3) crease: vec2<f32>,
 };
 
 @vertex
@@ -37,6 +51,7 @@ fn vs(v: In) -> Out {
     o.world = v.pos;
     o.normal = v.normal;
     o.paper = v.paper;
+    o.crease = v.crease;
     return o;
 }
 
@@ -46,20 +61,126 @@ fn to_srgb(c: vec3<f32>) -> vec3<f32> {
     return select(hi, lo, c <= vec3<f32>(0.0031308));
 }
 
+fn hash(p: vec2<f32>) -> f32 {
+    var q = fract(vec3<f32>(p.xyx) * 0.1031);
+    q = q + dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+fn noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let s = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2<f32>(1.0, 0.0)), s.x), mix(hash(i + vec2<f32>(0.0, 1.0)), hash(i + vec2<f32>(1.0, 1.0)), s.x), s.y);
+}
+
+// Paper fibres: long thin streaks in a few directions over a fine grain, 0..1 around 0.5.
+fn fibres(p: vec2<f32>) -> f32 {
+    let a = noise(vec2<f32>(p.x * 300.0 + p.y * 40.0, p.y * 26.0 - p.x * 3.0));
+    let b = noise(vec2<f32>(p.y * 260.0 - p.x * 70.0, p.x * 22.0 + p.y * 6.0));
+    let g = noise(p * 520.0);
+    let cloud = noise(p * 9.0);
+    return 0.3 * a + 0.3 * b + 0.2 * g + 0.2 * cloud;
+}
+
+fn ign(p: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+fn light_space(p: vec3<f32>) -> vec3<f32> {
+    let q = vec4<f32>(p, 1.0);
+    return vec3<f32>(dot(u.l0, q) * 0.5 + 0.5, 0.5 - dot(u.l1, q) * 0.5, dot(u.l2, q));
+}
+
+fn tap(uv: vec2<f32>) -> f32 {
+    let n = i32(u.shadow.x);
+    let t = clamp(vec2<i32>(uv * u.shadow.x), vec2<i32>(0), vec2<i32>(n - 1));
+    return textureLoad(shadow_map, t, 0);
+}
+
+// How much of the key light reaches `p` (0 none .. 1 all): the shadow is sharp where the paper
+// that casts it is close and soft where it is far, as under a light of some size. `spread`
+// widens it (for the sky's share of the light).
+fn lit(p: vec3<f32>, frag: vec2<f32>, spread: f32) -> f32 {
+    let s = light_space(p);
+    if (s.x <= 0.0 || s.x >= 1.0 || s.y <= 0.0 || s.y >= 1.0) { return 1.0; }
+    let texel = 1.0 / u.shadow.x;
+    let bias = 0.0025 / u.shadow.y;
+    let turn = ign(frag) * 6.2831853;
+    // what stands between the point and the light, and how far it is
+    let search = (0.06 * spread + 0.01) / u.shadow.z;
+    var sum = 0.0;
+    var count = 0.0;
+    for (var i = 0; i < 12; i = i + 1) {
+        let r = sqrt((f32(i) + 0.5) / 12.0);
+        let a = f32(i) * 2.3999632 + turn;
+        let d = tap(s.xy + vec2<f32>(cos(a), sin(a)) * r * search);
+        if (d < s.z - bias) { sum = sum + d; count = count + 1.0; }
+    }
+    if (count < 0.5) { return 1.0; }
+    let gap = (s.z - sum / count) * u.shadow.y;
+    let radius = max(gap * (0.11 * spread) / u.shadow.z, 1.3 * texel);
+    var through = 0.0;
+    for (var i = 0; i < 24; i = i + 1) {
+        let r = sqrt((f32(i) + 0.5) / 24.0);
+        let a = f32(i) * 2.3999632 + turn * 1.7;
+        let d = tap(s.xy + vec2<f32>(cos(a), sin(a)) * r * radius);
+        through = through + step(s.z - bias, d);
+    }
+    return through / 24.0;
+}
+
+const KEY: vec3<f32> = vec3<f32>(3.0, 2.86, 2.62);
+const SKY: vec3<f32> = vec3<f32>(0.50, 0.56, 0.66);
+const TABLE: vec3<f32> = vec3<f32>(0.62, 0.60, 0.56);
+
+fn finish(c: vec3<f32>, frag: vec2<f32>) -> vec4<f32> {
+    // a soft shoulder, then the eye's curve, then a grain of dither against banding
+    var o = vec3<f32>(1.0) - exp(-c * 1.15);
+    if (u.canvas.w < 0.5) { o = to_srgb(o); }
+    o = o + (ign(frag + vec2<f32>(17.0, 3.0)) - 0.5) / 255.0;
+    return vec4<f32>(o, 1.0);
+}
+
 @fragment
 fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    // The mesh is wound counter-clockwise on the paper's dyed side.
-    var n = normalize(i.normal);
-    let dyed = front;
-    if (!front) { n = -n; }
-    let view = normalize(u.eye.xyz - i.world);
     let l = normalize(u.light.xyz);
-    let base = select(vec3<f32>(0.93, 0.92, 0.89), vec3<f32>(0.80, 0.12, 0.09), dyed);
-    let wrap = clamp((dot(n, l) + 0.35) / 1.35, 0.0, 1.0);
-    let sky = 0.5 + 0.5 * n.z;
-    let rim = pow(1.0 - clamp(dot(n, view), 0.0, 1.0), 3.0);
-    var c = base * (0.18 + 0.20 * sky + 0.78 * wrap) + vec3<f32>(0.05) * rim;
-    c = c * (1.0 - 0.25 * i.paper.z);
-    if (u.canvas.w < 0.5) { c = to_srgb(c); }
-    return vec4<f32>(c, 1.0);
+    let view = normalize(u.eye.xyz - i.world);
+    let frag = i.clip.xy;
+    if (u.light.w > 0.5) { return vec4<f32>(i.paper.w, i.paper.z, fract(i.crease.x), 1.0); }
+    if (i.paper.w > 0.5) {
+        // the table: matte, lit in a pool around the paper, the rest falling away
+        let d = length(i.world.xy - u.focus.xy) / max(u.focus.w, 0.1);
+        let pool = exp(-d * d * 0.045);
+        let key = lit(i.world, frag, 1.0) * max(l.z, 0.0);
+        let sky = 0.55 + 0.45 * lit(i.world, frag, 9.0);
+        let grain = 1.0 + 0.03 * (noise(i.world.xy * 90.0) - 0.5);
+        let c = TABLE * grain * (KEY * key * (0.25 + 0.75 * pool) + SKY * sky * (0.5 + 0.5 * pool));
+        return finish(c * 0.36, frag);
+    }
+    // the mesh is wound counter-clockwise on the paper's dyed side
+    var n = normalize(i.normal);
+    if (!front) { n = -n; }
+    let weave = fibres(i.paper.xy);
+    var base = select(vec3<f32>(0.86, 0.85, 0.80), vec3<f32>(0.66, 0.035, 0.03), front);
+    base = base * (1.0 + 0.22 * (weave - 0.5));
+    // a crease breaks the fibres: a light, slightly rough line that stays when the paper opens
+    let crease = min(i.crease.x, i.crease.y);
+    let line = exp(-crease * crease / (0.006 * 0.006));
+    let halo = exp(-crease / 0.03);
+    base = mix(base, base * 1.25 + vec3<f32>(0.05), line * 0.55) * (1.0 - 0.10 * halo * (1.0 - line));
+
+    let ndl = dot(n, l);
+    let towards = i.world + n * 0.006;
+    let direct = max(ndl, 0.0) * lit(towards, frag, 1.0);
+    // light on the other side of a single sheet glows through it
+    let glow = max(-ndl, 0.0) * lit(i.world - n * 0.006, frag, 1.0) * (1.0 - i.paper.z * 0.7);
+    let open = 0.45 + 0.55 * lit(towards, frag, 9.0);
+    let up = 0.5 + 0.5 * n.z;
+    let ambient = mix(TABLE * 0.55, SKY, up) * open;
+    let h = normalize(l + view);
+    let sheen = pow(max(dot(n, h), 0.0), 24.0) * 0.05 * direct;
+    let through = select(vec3<f32>(0.55, 0.08, 0.06), vec3<f32>(0.75, 0.30, 0.24), front);
+    let c = base * (KEY * direct + ambient) + through * KEY * glow * 0.30 + KEY * sheen;
+    return finish(c * 0.36, frag);
 }
