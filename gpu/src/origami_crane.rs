@@ -10,6 +10,8 @@
 
 use exact_gpu::wgpu;
 use exact_gpu::{Frame, InputEvent, PointerPhase, Surface, SurfaceError, Value};
+use origami::live::Live;
+use origami::paper::Params;
 use origami::play::{smooth, stood, Scene};
 
 use crate::{gfx, shaders};
@@ -45,11 +47,14 @@ struct View {
     lift: f64,
     /// A debug view of the shader (0 none).
     debug: f32,
+    /// The paper simulated as it is drawn (`origami::live`), folded up to this step (0: the
+    /// baked motion).
+    live: usize,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { at: 0.0, yaw: 20.0, pitch: 42.0, zoom: 1.0, gap: 0.0035, auto: true, lift: 0.0, debug: 0.0 }
+        View { at: 0.0, yaw: 20.0, pitch: 42.0, zoom: 1.0, gap: 0.0035, auto: true, lift: 0.0, debug: 0.0, live: 0 }
     }
 }
 
@@ -66,6 +71,7 @@ fn parse(spec: &str) -> View {
             "g" => v.gap = n / 1000.0,
             "a" => v.auto = true,
             "d" => v.debug = n as f32,
+            "n" => v.live = if n >= 1.0 { n as usize } else { 9 },
             _ => {}
         }
     }
@@ -103,6 +109,9 @@ struct OrigamiCrane {
     started: Option<f64>,
     vertices: Vec<f32>,
     gpu: Option<Gpu>,
+    /// The simulated paper, and when it finished its step (it rests a moment before the next).
+    live: Option<Live>,
+    rested_ms: Option<f64>,
 }
 
 struct Gpu {
@@ -336,7 +345,33 @@ impl Surface for OrigamiCrane {
         let up = stood((view.at - (steps - 1.0)).max(0.0));
         view.yaw += 25.0 * up;
         view.pitch += 7.0 * up;
-        let clock = scene.vertices(view.at, view.gap, view.lift as f32, &mut self.vertices);
+        let clock = if view.live > 0 {
+            // the paper folds itself, one step after another, then starts again
+            let live = self.live.get_or_insert_with(|| Live::new(0.16, Params::default()));
+            match self.rested_ms {
+                Some(since) if frame.now_ms - since > 600.0 => {
+                    self.rested_ms = None;
+                    if live.step + 1 < view.live.min(live.crane.steps.len()) {
+                        let next = live.step + 1;
+                        live.begin(next);
+                    } else {
+                        *live = Live::new(0.16, Params::default());
+                    }
+                }
+                Some(_) => {}
+                None => {
+                    if live.tick(1.0 / 60.0) {
+                        self.rested_ms = Some(frame.now_ms);
+                    }
+                }
+            }
+            live.vertices(&mut self.vertices);
+            view.yaw = if live.turned { 160.0 } else { 20.0 };
+            view.zoom *= 0.6;
+            1e3
+        } else {
+            scene.vertices(view.at, view.gap, view.lift as f32, &mut self.vertices)
+        };
         let fit = scene.fit;
         let paper = (self.vertices.len() / STRIDE) as u32;
         let (centre, reach) = bounds(&self.vertices);
@@ -405,7 +440,7 @@ impl Surface for OrigamiCrane {
         pass.set_vertex_buffer(0, gpu.mesh.slice(0..bytes.len() as u64));
         pass.draw(0..paper + 6, 0..1);
         drop(pass);
-        view.auto || moving
+        view.auto || moving || view.live > 0
     }
 }
 
