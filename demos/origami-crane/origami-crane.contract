@@ -4,12 +4,28 @@
 // Haptics: selection as each fold is finished.
 use DemoEnv from "../env.contract"
 
+// One side of a "count|title" caption.
+fn part(caption: string, i: number): string = match caption.split("|").at(i) { case some(v) => v, case none => "" }
+
 // The arrival: the paper fades up as it comes down onto the table (the canvas moves it), and the
 // caption rises into place a beat later. Both on cubic-bezier(0.19, 1, 0.22, 1): most of the way
 // at once, then a long settle.
 keyframes craneArrive
   from opacity=0
   to opacity=1
+
+// A caption change: the new words rise in from the side the paper is going (up for a fold on,
+// down for a fold back), on the same curve, a beat after the old ones have started to leave.
+keyframes craneWordsOn
+  from opacity=0 translate="0px 10px"
+  to opacity=1 translate="0px 0px"
+
+keyframes craneWordsBack
+  from opacity=0 translate="0px -10px"
+  to opacity=1 translate="0px 0px"
+
+keyframes craneWordsOut
+  to opacity=0 translate="0px -6px"
 
 keyframes craneCaption
   from opacity=0 translate="0px 12px"
@@ -18,15 +34,20 @@ keyframes craneCaption
 component OrigamiCrane
   props
     env: DemoEnv
-  state caption = "1 / 17  ·  Fold corner to corner"
+  // What the paper says about the fold it is at: "count|title", from the surface.
+  state caption = "1 / 17|Fold corner to corner"
+  // Which way the last arrow went: 1 on, -1 back.
+  state heading = 1
   // Which fold the paper is asked to finish: 0 is the flat square, 17 the finished crane.
   state step = 0
   action back()
     if step > 0
       step = step - 1
+      heading = -1
   action next()
     if step < 17
       step = step + 1
+      heading = 1
   action heard(m: string)
     if m == "haptic:selection"
       haptic("selection")
@@ -45,8 +66,15 @@ component OrigamiCrane
           opacity=(step > 0 ? 1 : 0.3) transition="opacity 400ms cubic-bezier(0.19, 1, 0.22, 1)"
           svg width=18 height=18 viewBox="0 0 512 512" aria-hidden=true
             path d="M379 432 341 469 128 256 341 43 379 80 204 256Z" fill="rgba(30, 28, 24, 0.75)"
-        text caption flex=1 font-size=15 font-weight=500 line-height="20px" letter-spacing="0.1px" color="rgba(30, 28, 24, 0.62)"
-          text-align="center" testId="origami-crane-caption"
+        column flex=1 height=40 position="relative" testId="origami-crane-caption"
+          for c in [caption] key=c
+            column position="absolute" left=0 right=0 top=0 align-items="center" gap=2
+              animation=(heading > 0 ? "craneWordsOn 800ms cubic-bezier(0.19, 1, 0.22, 1) 70ms both" : "craneWordsBack 800ms cubic-bezier(0.19, 1, 0.22, 1) 70ms both")
+              -exact-exit-animation="craneWordsOut 130ms cubic-bezier(0.4, 0, 1, 1) both"
+              text part(c, 0) font-size=12 font-weight=500 line-height="16px" letter-spacing="0.4px"
+                color="rgba(30, 28, 24, 0.45)" font-variant-numeric="tabular-nums" text-align="center"
+              text part(c, 1) font-size=16 font-weight=600 line-height="20px" letter-spacing="-0.1px"
+                color="rgba(30, 28, 24, 0.82)" text-align="center"
         button appearance="none" press=next aria-label="Next fold" testId="origami-crane-next"
           width=52 height=52 border-radius=26 background-color="rgba(30, 28, 24, 0.08)"
           display="flex" align-items="center" justify-content="center"

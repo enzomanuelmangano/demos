@@ -191,8 +191,9 @@ impl OrigamiCrane {
     fn announce(&mut self) {
         let Some(scene) = &self.scene else { return };
         let steps = scene.crane.steps.len();
-        // (the finished crane is one more thing to say, past the last step)
-        let step = if self.at > self.end() - 0.02 { steps } else { (self.at.floor() as usize).min(steps - 1) };
+        // the step the arrows asked for, said as they are pressed so the words move with the
+        // paper (the finished crane is one more thing to say, past the last step)
+        let step = (self.goal.round().max(0.0) as usize).min(steps);
         if self.said == Some(step) {
             return;
         }
@@ -201,12 +202,12 @@ impl OrigamiCrane {
         }
         self.said = Some(step);
         if step == steps {
-            self.posted.push("step:Orizuru  ·  the paper crane".into());
+            self.posted.push("step:Orizuru|The paper crane".into());
             return;
         }
         let mut title = scene.crane.steps[step].name.to_string();
         title[..1].make_ascii_uppercase();
-        self.posted.push(format!("step:{} / {}  ·  {title}", step + 1, steps));
+        self.posted.push(format!("step:{} / {}|{title}", step + 1, steps));
     }
 }
 
