@@ -1,10 +1,13 @@
 //! Playing a baked fold: the paper's pose at any point of the sequence, with its thickness,
 //! as triangles ready to draw. Shared by the demo surface and the native checks.
 
-use crate::crane::{check, crane, Crane, Shape, FRAMES, SCALE};
+use crate::crane::{check, crane, Crane, Shape, BACK, FRAMES, FRONT, HEAD, NECK, SCALE, TAIL};
 use crate::mesh::Model;
 
 /// The share of a step a turn of the paper takes.
+/// How far apart the two sides of the finished body stand at the top, model units.
+const PUFF: f64 = 0.11;
+
 pub const TURN: f64 = 0.3;
 
 pub fn smooth(t: f64) -> f64 {
@@ -23,6 +26,10 @@ pub struct Scene {
     pub born: Vec<f32>,
     /// What the camera frames: a centre and the paper's reach from it.
     pub fit: ([f32; 3], f32),
+    /// How far, and which way, each vertex moves off the plane as the body fills out at the
+    /// end: the two sides of the body part at the top, where the wings pull them, and stay
+    /// closed along their folded edges and at the bottom.
+    pub puff: Vec<f32>,
 }
 
 impl Scene {
@@ -57,7 +64,27 @@ impl Scene {
             let d = |v: usize| std::array::from_fn(|k| near.get(k).map_or(1e3, |line| far(p[v], *line) as f32));
             ([d(0), d(1), d(2)], std::array::from_fn(|k| near.get(k).map_or(1e3, |line| line.2)))
         }).collect();
-        Scene { crane, model, baked, crease, born, fit: ([0.0; 3], 1.0) }
+        let shape = Shape::default();
+        let last = crane.steps.len() - 1;
+        let flat = model.flat(crane.steps[last].from);
+        let mut side = vec![(false, false, false); model.paper.len()];
+        for (t, tri) in model.tris.iter().enumerate() {
+            let tags = model.tags[model.tri_face[t] as usize];
+            for &v in tri {
+                let e = &mut side[v as usize];
+                e.0 |= tags & FRONT != 0;
+                e.1 |= tags & BACK != 0;
+                e.2 |= tags & (NECK | TAIL | HEAD) != 0;
+            }
+        }
+        let puff = side.iter().zip(&flat).map(|(&(front, back, point), p)| {
+            if point || front == back {
+                return 0.0;
+            }
+            let rise = ((p[1] - shape.pivot) / (shape.wing - shape.pivot)).clamp(0.0, 1.0) as f32;
+            if front { rise } else { -rise }
+        }).collect();
+        Scene { crane, model, baked, crease, born, fit: ([0.0; 3], 1.0), puff }
     }
 
     /// The mesh at `at`, as vertex floats (three vertices per triangle).
@@ -81,7 +108,14 @@ impl Scene {
         let (i, w) = ((f.floor() as usize).min(FRAMES - 1), (f - f.floor().min((FRAMES - 1) as f64)) as f32);
         let (from, to) = (self.crane.steps[step].from, self.crane.steps[step].to);
         let frames = &self.baked[step];
-        let x: Vec<[f32; 3]> = frames[i].iter().zip(&frames[i + 1]).map(|(a, b)| [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w]).collect();
+        let mut x: Vec<[f32; 3]> = frames[i].iter().zip(&frames[i + 1]).map(|(a, b)| [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w]).collect();
+        // the body fills out as the wings come level
+        if last {
+            let fill = (PUFF * smooth(((eased / 0.5 - 0.45) / 0.55).clamp(0.0, 1.0))) as f32;
+            for (p, d) in x.iter_mut().zip(&self.puff) {
+                p[2] += d * fill;
+            }
+        }
         let m = &self.model;
         let ((st, ct), (ss, cs)) = ((turned.sin() as f32, turned.cos() as f32), (stand.sin() as f32, stand.cos() as f32));
         // posed, and resting on the table (or `lift` above it)
