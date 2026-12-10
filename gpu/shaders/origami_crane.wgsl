@@ -168,10 +168,15 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     if (!front) { n = -n; }
     let weave = fibres(i.paper.xy);
     var base = select(vec3<f32>(0.86, 0.85, 0.80), vec3<f32>(0.66, 0.035, 0.03), front);
+    // the spine of a fold (the strip joining two faces a layer or more apart) is the paper's
+    // cut edge seen from the side: one colour whichever way it faces, so the spines of layers
+    // folded on the same line do not flicker white and red against each other
+    let spine = i.crease.y > 500.0;
+    if (spine) { base = vec3<f32>(0.50, 0.03, 0.025); }
     base = base * (1.0 + 0.22 * (weave - 0.5));
     // a crease breaks the fibres: a light, slightly rough line that stays when the paper opens
     // (each crease appears as the step that makes it goes by)
-    let made = clamp(vec4<f32>(u.shadow.w) - (i.born - vec4<f32>(1.0)), vec4<f32>(0.0), vec4<f32>(1.0));
+    let made = select(clamp(vec4<f32>(u.shadow.w) - (i.born - vec4<f32>(1.0)), vec4<f32>(0.0), vec4<f32>(1.0)), vec4<f32>(0.0), spine);
     // a line thinner than a pixel is drawn a pixel wide and fainter, as much ink as before, so
     // it does not crawl as the paper moves under the pixels
     let width = max(vec4<f32>(0.006), pixel * 0.9);
