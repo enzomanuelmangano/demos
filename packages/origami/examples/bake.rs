@@ -102,10 +102,16 @@ fn rigidify(model: &Model, frames: &mut [Vec<[f64; 3]>]) {
     // (each frame starts from the last one fitted, moved as the solver moved it, so a face that
     // is nearly edge-on cannot settle one way in a frame and the other way in the next)
     let solved = frames.to_vec();
+    // A fold made upward never takes paper below the table, but the solver lets a flap sag a
+    // little through the layers it lands on (the petal folds: a tenth of the sheet), which shows
+    // as the layer under it poking through. Paper on the side a step barely goes to is held to
+    // the plane.
+    let (lo, hi) = solved.iter().flatten().fold((0.0f64, 0.0f64), |(lo, hi), p| (lo.min(p[2]), hi.max(p[2])));
+    let side = if -lo < 0.15 * hi { 1.0 } else if hi < 0.15 * -lo { -1.0 } else { 0.0 };
     let iters = 5000;
     for k in 1..n - 1 {
         let mut x: Vec<[f64; 3]> = (0..solved[k].len()).map(|v| std::array::from_fn(|c| frames[k - 1][v][c] + solved[k][v][c] - solved[k - 1][v][c])).collect();
-        fit(model, &corners, &mut x, iters);
+        fit(model, &corners, &mut x, iters, side);
         frames[k] = x;
     }
     // the chain drifts a little from where the step ends: spread that back over the frames, and fit again
@@ -114,7 +120,7 @@ fn rigidify(model: &Model, frames: &mut [Vec<[f64; 3]>]) {
     for k in 1..last {
         let w = k as f64 / last as f64;
         let mut x: Vec<[f64; 3]> = (0..miss.len()).map(|v| std::array::from_fn(|c| frames[k][v][c] - miss[v][c] * w)).collect();
-        fit(model, &corners, &mut x, iters / 5);
+        fit(model, &corners, &mut x, iters / 5, side);
         frames[k] = x;
     }
 }
@@ -132,8 +138,9 @@ fn strain(model: &Model, frames: &[Vec<[f64; 3]>]) -> f64 {
     worst
 }
 
-/// Pulls `x` toward pieces of paper: `iters` rounds of fitting each face and averaging.
-fn fit(model: &Model, corners: &[Vec<usize>], x: &mut [[f64; 3]], iters: usize) {
+/// Pulls `x` toward pieces of paper: `iters` rounds of fitting each face and averaging,
+/// keeping it on the `side` of the plane the step folds to (0: either).
+fn fit(model: &Model, corners: &[Vec<usize>], x: &mut [[f64; 3]], iters: usize, side: f64) {
     for _ in 0..iters {
         let mut sum = vec![[0.0f64; 3]; x.len()];
         let mut count = vec![0.0f64; x.len()];
@@ -175,6 +182,9 @@ fn fit(model: &Model, corners: &[Vec<usize>], x: &mut [[f64; 3]], iters: usize) 
         for v in 0..x.len() {
             if count[v] > 0.0 {
                 for c in 0..3 { x[v][c] = sum[v][c] / count[v]; }
+            }
+            if side != 0.0 {
+                x[v][2] = side * (side * x[v][2]).max(0.0);
             }
         }
     }
