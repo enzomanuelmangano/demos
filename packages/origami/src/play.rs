@@ -30,6 +30,8 @@ pub struct Scene {
     /// end: the two sides of the body part at the top, where the wings pull them, and stay
     /// closed along their folded edges and at the bottom.
     pub puff: Vec<f32>,
+    /// Seconds each step takes to play (`durations`), when the bake carries them.
+    pub pace: Vec<f64>,
 }
 
 impl Scene {
@@ -44,6 +46,9 @@ impl Scene {
         let mut samples = bake[20..].chunks_exact(2).map(|b| (f64::from(i16::from_le_bytes([b[0], b[1]])) / SCALE) as f32);
         let mut vertex = || [samples.next().unwrap(), samples.next().unwrap(), samples.next().unwrap()];
         let baked: Vec<Vec<Vec<[f32; 3]>>> = (0..crane.steps.len()).map(|_| (0..=FRAMES).map(|_| (0..model.paper.len()).map(|_| vertex()).collect()).collect()).collect();
+        // after the frames, the seconds each step takes, if the bake was made with them
+        let paced = 20 + crane.steps.len() * (FRAMES + 1) * model.paper.len() * 6;
+        let pace: Vec<f64> = bake.get(paced..).unwrap_or(&[]).chunks_exact(4).take(crane.steps.len()).map(|b| f64::from(f32::from_le_bytes([b[0], b[1], b[2], b[3]]))).collect();
         // a crease exists from the first state its two faces are folded on each other in
         let born: Vec<f32> = model.hinges.iter().map(|h| (0..model.states).find(|&s| !model.iso[s][h.fa as usize].near(&model.iso[s][h.fb as usize])).map_or(1e3, |s| s as f32)).collect();
         let mut lines: Vec<Vec<([f64; 2], [f64; 2], f32)>> = vec![Vec::new(); model.faces];
@@ -84,7 +89,50 @@ impl Scene {
             let rise = ((p[1] - shape.pivot) / (shape.wing - shape.pivot)).clamp(0.0, 1.0) as f32;
             if front { rise } else { -rise }
         }).collect();
-        Scene { crane, model, baked, crease, born, fit: ([0.0; 3], 1.0), puff }
+        Scene { crane, model, baked, crease, born, fit: ([0.0; 3], 1.0), puff, pace }
+    }
+
+    /// Seconds each step takes to play: a beat, plus time for how far the paper travels and
+    /// for how much folds at once (written into the bake, `pace`).
+    pub fn durations(&mut self) -> Vec<f64> {
+        let creases = self.creases();
+        self.travel().iter().zip(creases).map(|(t, c)| 0.35 + 0.2 * t + 0.025 * c as f64).collect()
+    }
+
+    /// How many creases each step folds or unfolds: how much happens at once in it.
+    pub fn creases(&self) -> Vec<usize> {
+        let m = &self.model;
+        self.crane.steps.iter().map(|st| m.hinges.iter().filter(|h| h.fa != h.fb && (m.angle(st.from, h) - m.angle(st.to, h)).abs() > 1e-6).count()).collect()
+    }
+
+    /// How far the paper travels on screen in each step: the longest path any corner takes,
+    /// in units of the paper's reach as framed. A step's time is made from it, so a fold that
+    /// sweeps the whole sheet takes longer than a small one at the tip of the neck.
+    pub fn travel(&mut self) -> Vec<f64> {
+        let steps = self.crane.steps.len();
+        let corners = self.model.tris.len() * 3;
+        let (samples, stride) = (64usize, 18usize);
+        let mut out = Vec::with_capacity(steps);
+        let mut buf = Vec::new();
+        for s in 0..steps {
+            // the last step is shown to its half: the wings level, the crane done
+            let span = if s + 1 == steps { 0.5 } else { 1.0 };
+            let (mut prev, mut path) = (Vec::<[f32; 3]>::new(), vec![0.0f64; corners]);
+            for k in 0..=samples {
+                self.vertices(s as f64 + span * k as f64 / samples as f64, 0.0035, 0.0, &mut buf);
+                let reach = self.fit.1.max(1e-3);
+                let now: Vec<[f32; 3]> = (0..corners).map(|c| [buf[c * stride] / reach, buf[c * stride + 1] / reach, buf[c * stride + 2] / reach]).collect();
+                if !prev.is_empty() {
+                    for c in 0..corners {
+                        let (p, q) = (now[c], prev[c]);
+                        path[c] += f64::from(((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt());
+                    }
+                }
+                prev = now;
+            }
+            out.push(path.iter().copied().fold(0.0, f64::max));
+        }
+        out
     }
 
     /// The mesh at `at`, as vertex floats (three vertices per triangle).

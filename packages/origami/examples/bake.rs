@@ -5,7 +5,8 @@
 //!
 //! Layout, little endian: "ORIG", u32 vertices, u32 steps, u32 frames a step, u32 a check of
 //! the mesh (`origami::crane::check`); then for each step, each of its frames + 1 samples,
-//! each vertex: x, y, z as i16, in units of 1 / SCALE.
+//! each vertex: x, y, z as i16, in units of 1 / SCALE; then for each step the seconds it
+//! takes to play, f32 (`origami::play::Scene::durations`).
 use origami::crane::{check, crane, Shape, FRAMES, SCALE};
 use origami::mesh::Model;
 use origami::sim::{Fold, Guess, Params, Solver};
@@ -60,6 +61,12 @@ fn main() {
             }
         }
     }
+    // then the seconds each step takes to play, measured on what was just baked
+    let pace = origami::play::Scene::new(&out).durations();
+    for s in &pace {
+        out.extend_from_slice(&(*s as f32).to_le_bytes());
+    }
+    println!("pace: {}", pace.iter().map(|s| format!("{s:.2}")).collect::<Vec<_>>().join(" "));
     std::fs::write(&path, &out).unwrap();
     println!("{path}: {} bytes, {} steps of {} frames, {} vertices", out.len(), crane.steps.len(), FRAMES, model.paper.len());
 }

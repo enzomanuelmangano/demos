@@ -77,16 +77,14 @@ fn parse(spec: &str) -> View {
 const ARRIVE_MS: f64 = 1400.0;
 /// Degrees the paper turns per point of sideways drag.
 const ORBIT: f64 = 0.3;
-/// The spring that carries the paper to the step the arrows asked for: stiffness, per second
-/// squared. Critically damped, so it leaves at once, never overshoots and settles long and soft
-/// (a fold takes about a second, most of it in the first third).
-const FOLD: f64 = 30.0;
+/// How fast the paper gathers and loses speed on the fold's clock, per second squared.
+const GATHER: f64 = 7.0;
 
 #[derive(Default)]
 struct OrigamiCrane {
     view: View,
     lab: bool,
-    /// The demo's own place in the fold (the lab's comes from its URL), and its speed, steps per second.
+    /// The demo's own place in the fold (the lab's comes from its URL), and its speed on the fold's clock, seconds per second.
     at: f64,
     speed: f64,
     /// The step the arrows asked for (the step count is the finished crane).
@@ -171,19 +169,54 @@ impl OrigamiCrane {
     }
 
     /// Moves the demo's fold on by `dt` seconds; whether it is still moving.
-    fn advance(&mut self, dt: f64) -> bool {
-        let end = self.end();
-        let rest = self.goal.clamp(0.0, end);
-        let pull = -FOLD * (self.at - rest) - 2.0 * FOLD.sqrt() * self.speed;
-        self.speed += pull * dt;
-        self.at += self.speed * dt;
-        if self.at <= 0.0 || self.at >= end {
-            self.at = self.at.clamp(0.0, end);
+    /// Seconds into the whole fold at `at`: each step takes its own time (the bake's `pace`),
+    /// the last one up to its half, where the crane is done.
+    fn seconds(&self, at: f64) -> f64 {
+        let pace = self.pace();
+        let step = (at.floor().max(0.0) as usize).min(pace.len() - 1);
+        let span = if step + 1 == pace.len() { 0.5 } else { 1.0 };
+        pace[..step].iter().sum::<f64>() + (at - step as f64).min(span) / span * pace[step]
+    }
+
+    /// The point of the fold `seconds` in: the inverse of `seconds`.
+    fn unclock(&self, seconds: f64) -> f64 {
+        let pace = self.pace();
+        let mut left = seconds.max(0.0);
+        for (step, &p) in pace.iter().enumerate() {
+            let span = if step + 1 == pace.len() { 0.5 } else { 1.0 };
+            if left <= p || step + 1 == pace.len() {
+                return step as f64 + (left / p).min(1.0) * span;
+            }
+            left -= p;
         }
-        if (self.at - rest).abs() < 5e-4 && self.speed.abs() < 5e-3 {
-            (self.at, self.speed) = (rest, 0.0);
+        self.end()
+    }
+
+    fn pace(&self) -> Vec<f64> {
+        match &self.scene {
+            Some(scene) if scene.pace.len() == scene.crane.steps.len() => scene.pace.clone(),
+            _ => vec![1.2; self.steps()],
+        }
+    }
+
+    /// Moves the demo's fold on by `dt` seconds toward the step the arrows asked for; whether
+    /// it is still moving. The paper runs on the fold's own clock at one second a second, so
+    /// a big fold takes longer than a small one; it gathers speed and eases to a stop, and each
+    /// step eases in and out within itself, so a run of steps is one fold after another.
+    fn advance(&mut self, dt: f64) -> bool {
+        let (now, aim) = (self.seconds(self.at), self.seconds(self.goal.clamp(0.0, self.end())));
+        let left = aim - now;
+        if left.abs() < 1e-6 && self.speed.abs() < 1e-3 {
+            self.speed = 0.0;
             return false;
         }
+        // as fast as the clock, slower when it must stop in time
+        let want = left.signum() * (2.0 * GATHER * left.abs()).sqrt().min(1.0);
+        let step = GATHER * dt;
+        self.speed += (want - self.speed).clamp(-step, step);
+        let next = now + self.speed * dt;
+        let next = if (next - aim) * (now - aim) <= 0.0 { self.speed = 0.0; aim } else { next };
+        self.at = self.unclock(next);
         true
     }
 
@@ -388,7 +421,18 @@ fn sun(light: [f32; 3], centre: [f32; 3], reach: f32) -> ([[f32; 4]; 3], [f32; 2
     let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let r = unit3(cross([0.0, 0.0, 1.0], light));
     let up = cross(light, r);
+    // held still against the paper's motion: the size in steps of a quarter octave and the
+    // centre on the texel grid, or the texels slide over the paper every frame and the edges
+    // of its layers shimmer
+    let reach = 2f32.powf((reach.max(1e-3).log2() * 4.0).ceil() / 4.0);
     let (half, deep) = (reach * 1.08, reach * 1.6);
+    let texel = 2.0 * half / SHADOW as f32;
+    let snap = |axis: [f32; 3]| {
+        let at = dot(axis, centre);
+        ((at / texel).round() * texel - at, axis)
+    };
+    let ((dr, r), (du, up)) = (snap(r), snap(up));
+    let centre = [centre[0] + dr * r[0] + du * up[0], centre[1] + dr * r[1] + du * up[1], centre[2] + dr * r[2] + du * up[2]];
     let row = |axis: [f32; 3], scale: f32, shift: f32| [axis[0] * scale, axis[1] * scale, axis[2] * scale, shift - dot(axis, centre) * scale];
     let away = [-light[0], -light[1], -light[2]];
     ([row(r, 1.0 / half, 0.0), row(up, 1.0 / half, 0.0), row(away, 0.5 / deep, 0.5)], [2.0 * half, 2.0 * deep])
