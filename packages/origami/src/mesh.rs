@@ -31,6 +31,9 @@ pub struct Model {
     pub iso: Vec<Vec<Iso>>,
     /// `[state][face]`, dense: 0 is the bottom of the stack.
     pub rank: Vec<Vec<u32>>,
+    /// `[state][face]`: how many sheets lie under the face where the stack under it is
+    /// deepest, less half the height of the whole stack (so the stack is centred on z = 0).
+    pub level: Vec<Vec<f64>>,
     pub hinges: Vec<Hinge>,
     /// Every mesh edge once, with its paper length.
     pub edges: Vec<(u32, u32, f64)>,
@@ -109,6 +112,20 @@ impl Model {
                 rank[s].push(keys.binary_search(&f.hist[s].key).unwrap() as u32);
             }
         }
+        let mut level = vec![vec![0.0; faces]; states];
+        for s in 0..states {
+            let polys: Vec<Vec<V2>> = sheet.faces.iter().map(|f| f.poly.iter().map(|p| f.hist[s].iso.apply(*p)).collect()).collect();
+            let mut order: Vec<usize> = (0..faces).collect();
+            order.sort_by_key(|&f| rank[s][f]);
+            let mut depth = vec![0u32; faces];
+            for (n, &f) in order.iter().enumerate() {
+                depth[f] = order[..n].iter().filter(|&&g| rank[s][g] < rank[s][f] && crate::flat::overlap(&polys[f], &polys[g])).map(|&g| depth[g] + 1).max().unwrap_or(0);
+            }
+            let top = depth.iter().copied().max().unwrap_or(0) as f64;
+            for f in 0..faces {
+                level[s][f] = depth[f] as f64 - top / 2.0;
+            }
+        }
 
         let mut by_edge: HashMap<(u32, u32), Vec<(u32, u32)>> = HashMap::new();
         for (ti, t) in tris.iter().enumerate() {
@@ -136,7 +153,7 @@ impl Model {
                 hinges.push(Hinge { p, q, a, b, fa: tri_face[ta as usize], fb: tri_face[tb as usize], rest: l });
             }
         }
-        Model { paper, tris, tri_face, vert_face, faces, states, iso, rank, hinges, edges, tags: sheet.faces.iter().map(|f| f.tags).collect() }
+        Model { paper, tris, tri_face, vert_face, faces, states, iso, rank, level, hinges, edges, tags: sheet.faces.iter().map(|f| f.tags).collect() }
     }
 
     /// Where every vertex is in a recorded state, in the folded plane (z = 0).

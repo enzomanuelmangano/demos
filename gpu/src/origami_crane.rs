@@ -44,7 +44,7 @@ struct View {
 
 impl Default for View {
     fn default() -> Self {
-        View { at: 0.0, yaw: 20.0, pitch: 42.0, zoom: 1.0, gap: 0.004, auto: true }
+        View { at: 0.0, yaw: 20.0, pitch: 42.0, zoom: 1.0, gap: 0.006, auto: true }
     }
 }
 
@@ -108,22 +108,54 @@ impl Scene {
         let frames = self.frames(step);
         let x: Vec<[f32; 3]> = frames[i].iter().zip(&frames[i + 1]).map(|(a, b)| [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w]).collect();
         let m = &self.model;
-        let state = if t < 0.5 { from } else { to };
-        let top = m.rank[state].iter().copied().max().unwrap_or(0).max(1) as f32;
+        // paper has thickness: every face moves along its normal by its level in the stack, and
+        // a strip along each crease joins the two faces it folds: the spine of the fold
+        let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let add = |a: [f32; 3], b: [f32; 3]| [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+        let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        let unit = |n: [f32; 3]| {
+            let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-12);
+            [n[0] / l, n[1] / l, n[2] / l]
+        };
+        let mut lift = vec![[0.0f32; 3]; m.faces];
+        for (ti, tri) in m.tris.iter().enumerate() {
+            let n = cross(sub(x[tri[1] as usize], x[tri[0] as usize]), sub(x[tri[2] as usize], x[tri[0] as usize]));
+            let l = &mut lift[m.tri_face[ti] as usize];
+            *l = add(*l, n);
+        }
+        let (lo, hi) = m.level[to].iter().chain(&m.level[from]).fold((0.0f64, 0.0f64), |(lo, hi), &l| (lo.min(l), hi.max(l)));
+        let mut depth = vec![0.0f32; m.faces];
+        for face in 0..m.faces {
+            let level = m.level[from][face] + (m.level[to][face] - m.level[from][face]) * eased;
+            depth[face] = ((hi - level) / (hi - lo).max(1.0)) as f32;
+            // a face that turns over leaves one stack and lands in another: its offset passes through zero
+            let side = |state: usize| if m.iso[state][face].flipped() { -1.0 } else { 1.0 } * m.level[state][face];
+            let up = ((side(from) + (side(to) - side(from)) * eased) * gap) as f32;
+            let n = unit(lift[face]);
+            lift[face] = [n[0] * up, n[1] * up, n[2] * up];
+        }
         out.clear();
+        let mut emit = |p: [[f32; 3]; 3], paper: [[f64; 2]; 3], depth: f32| {
+            let n = unit(cross(sub(p[1], p[0]), sub(p[2], p[0])));
+            for k in 0..3 {
+                out.extend_from_slice(&[p[k][0], p[k][1], p[k][2], n[0], n[1], n[2], paper[k][0] as f32, paper[k][1] as f32, depth, 0.0]);
+            }
+        };
         for (ti, tri) in m.tris.iter().enumerate() {
             let face = m.tri_face[ti] as usize;
-            let p = [x[tri[0] as usize], x[tri[1] as usize], x[tri[2] as usize]];
-            let (a, b) = ([p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]], [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]]);
-            let mut n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-            let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-12);
-            n = [n[0] / l, n[1] / l, n[2] / l];
-            let rank = m.rank[state][face] as f32;
-            let lift = if m.iso[state][face].flipped() { -1.0 } else { 1.0 } * rank * gap as f32;
-            for (k, q) in p.iter().enumerate() {
-                let paper = m.paper[tri[k] as usize];
-                out.extend_from_slice(&[q[0] + n[0] * lift, q[1] + n[1] * lift, q[2] + n[2] * lift, n[0], n[1], n[2], paper[0] as f32, paper[1] as f32, 1.0 - rank / top, 0.0]);
+            let v = |k: usize| tri[k] as usize;
+            emit([add(x[v(0)], lift[face]), add(x[v(1)], lift[face]), add(x[v(2)], lift[face])], [m.paper[v(0)], m.paper[v(1)], m.paper[v(2)]], depth[face]);
+        }
+        for h in &m.hinges {
+            let (p, q, fa, fb) = (h.p as usize, h.q as usize, h.fa as usize, h.fb as usize);
+            let d = sub(lift[fa], lift[fb]);
+            if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 1e-12 {
+                continue;
             }
+            let (pa, qa, pb, qb) = (add(x[p], lift[fa]), add(x[q], lift[fa]), add(x[p], lift[fb]), add(x[q], lift[fb]));
+            let shade = (depth[fa] + depth[fb]) / 2.0;
+            emit([qa, pa, pb], [m.paper[q], m.paper[p], m.paper[p]], shade);
+            emit([qa, pb, qb], [m.paper[q], m.paper[p], m.paper[q]], shade);
         }
     }
 }
@@ -165,7 +197,7 @@ fn mul(a: &M4, b: &M4) -> M4 {
 }
 
 /// The view-projection (rows) and the eye of an orbit camera looking at `target`.
-fn camera(view: &View, target: [f32; 3], aspect: f32) -> (M4, [f32; 3]) {
+fn camera(view: &View, target: [f32; 3], reach: f32, aspect: f32) -> (M4, [f32; 3]) {
     let (y, p) = ((view.yaw as f32).to_radians(), (view.pitch as f32).to_radians());
     let dist = 9.0;
     let dir = [p.cos() * y.sin(), -p.cos() * y.cos(), p.sin()];
@@ -180,8 +212,8 @@ fn camera(view: &View, target: [f32; 3], aspect: f32) -> (M4, [f32; 3]) {
     let r = norm(cross(f, [0.0, 0.0, 1.0]));
     let up = cross(r, f);
     let look: M4 = [[r[0], r[1], r[2], -dot(r, eye)], [up[0], up[1], up[2], -dot(up, eye)], [-f[0], -f[1], -f[2], dot(f, eye)], [0.0, 0.0, 0.0, 1.0]];
-    // the sheet (4 units corner to corner) fills the width at zoom 1
-    let half_w = 2.35 / view.zoom as f32;
+    // the paper's reach from the target fills the narrower side at zoom 1
+    let half_w = reach * 1.12 * aspect.max(1.0) / view.zoom as f32;
     let (near, far) = (1.0, 30.0);
     let sx = dist / half_w;
     let sy = sx * aspect;
@@ -239,7 +271,8 @@ impl Surface for OrigamiCrane {
         }
         queue.write_buffer(&gpu.mesh, 0, bytes);
         let aspect = size.0 as f32 / size.1 as f32;
-        let (m, eye) = camera(&view, [0.0, -0.35, 0.25], aspect);
+        let (centre, reach) = bounds(&self.vertices);
+        let (m, eye) = camera(&view, centre, reach, aspect);
         let u = Uniforms { m0: m[0], m1: m[1], m2: m[2], m3: m[3], eye: [eye[0], eye[1], eye[2], 0.0], light: [-0.35, -0.45, 0.82, 0.0], canvas: [size.0 as f32, size.1 as f32, frame.scale, gfx::srgb_flag(format)] };
         queue.write_buffer(&gpu.uniforms, 0, &u.bytes());
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -263,6 +296,20 @@ impl Surface for OrigamiCrane {
         self.drawn = Some((view, size));
         view.auto
     }
+}
+
+/// The centre of the mesh's box and the farthest vertex from it.
+fn bounds(vertices: &[f32]) -> ([f32; 3], f32) {
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for v in vertices.chunks_exact(STRIDE) {
+        for k in 0..3 {
+            lo[k] = lo[k].min(v[k]);
+            hi[k] = hi[k].max(v[k]);
+        }
+    }
+    let c = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
+    let reach = vertices.chunks_exact(STRIDE).map(|v| ((v[0] - c[0]).powi(2) + (v[1] - c[1]).powi(2) + (v[2] - c[2]).powi(2)).sqrt()).fold(0.0, f32::max);
+    (c, reach.max(1e-3))
 }
 
 fn bytes_of(v: &[f32]) -> &[u8] {

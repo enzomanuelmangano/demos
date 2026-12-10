@@ -25,11 +25,13 @@ pub struct Shape {
     /// Length of the head along the neck, and how far it turns down.
     pub head: f64,
     pub beak: f64,
+    /// Height of the crease the wings fold down on (y, above the pivot).
+    pub wing: f64,
 }
 
 impl Default for Shape {
     fn default() -> Self {
-        Shape { pivot: -0.74, neck: 0.50, tail: 0.58, head: 0.34, beak: 2.2 }
+        Shape { pivot: -0.74, neck: 0.50, tail: 0.58, head: 0.34, beak: 2.2, wing: -0.30 }
     }
 }
 
@@ -148,6 +150,15 @@ pub fn crane(shape: Shape) -> Crane {
     s.reverse(&Fold { a: at, b: add(at, d), side: add(p, mul(up, reach)), through: &neck, piece: &all, mountain: false, tag: HEAD }, &front);
     mark(&mut s, &mut steps, "reverse fold the head");
     steps.last_mut().unwrap().guess = Guess::Reverse { pivot: at, from: up, to: down, front: FRONT };
+
+    // wings: the two large flaps fold down over the body, one to each side. Half way through,
+    // they are level: that is the finished crane.
+    let (wl, wr): (V2, V2) = ([-1.0, shape.wing], [1.0, shape.wing]);
+    for (group, mountain) in [(FRONT, false), (BACK, true)] {
+        let flap = move |f: &Face| f.tags & group != 0 && !f.has(NECK) && !f.has(TAIL);
+        s.fold(&Fold { a: wl, b: wr, side: [0.0, 1.0], through: &flap, piece: &all, mountain, tag: 0 });
+    }
+    mark(&mut s, &mut steps, "fold the wings down");
 
     Crane { sheet: s, steps }
 }
