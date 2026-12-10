@@ -1,0 +1,181 @@
+//! The traditional crane (orizuru), as a sequence of flat states.
+//!
+//! Frame: the paper is a diamond, centre at the origin, corners at (0, +-2) and (+-2, 0). The
+//! preliminary base keeps the lower quadrant where it is: its closed point T is the origin, its
+//! open point B is (0, -2), and the model is symmetric about the y axis from then on.
+
+use crate::flat::{add, mul, sub, unit, Face, Fold, Iso, Sheet, V2};
+use crate::sim::Guess;
+
+pub const FRONT: u32 = 0b1000_0111;
+pub const BACK: u32 = 0b0111_1000;
+pub const PETAL_F: u32 = 1 << 8;
+pub const PETAL_B: u32 = 1 << 9;
+pub const NECK: u32 = 1 << 10;
+pub const TAIL: u32 = 1 << 11;
+pub const HEAD: u32 = 1 << 12;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Shape {
+    /// Where on the axis the neck and tail turn up (y, between -2 and -k).
+    pub pivot: f64,
+    /// Lean of the neck and of the tail from the vertical, radians.
+    pub neck: f64,
+    pub tail: f64,
+    /// Length of the head along the neck, and how far it turns down.
+    pub head: f64,
+    pub beak: f64,
+}
+
+impl Default for Shape {
+    fn default() -> Self {
+        Shape { pivot: -0.74, neck: 0.50, tail: 0.58, head: 0.34, beak: 2.2 }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Step {
+    pub name: &'static str,
+    pub from: usize,
+    pub to: usize,
+    pub guess: Guess,
+}
+
+pub struct Crane {
+    pub sheet: Sheet,
+    pub steps: Vec<Step>,
+}
+
+fn tri(f: &Face) -> u32 {
+    let c = f.paper_centroid();
+    let a = c[1].atan2(c[0]).to_degrees().rem_euclid(360.0);
+    1 << (((a / 45.0).floor() as u32 + 3) % 8)
+}
+
+pub fn crane(shape: Shape) -> Crane {
+    let k = 2.0 - 2f64.sqrt();
+    let mut s = Sheet::new(&[[0.0, -2.0], [2.0, 0.0], [0.0, 2.0], [-2.0, 0.0]]);
+    let mut steps: Vec<Step> = Vec::new();
+    let all = |_: &Face| true;
+    s.record();
+    let mark = |s: &mut Sheet, steps: &mut Vec<Step>, name: &'static str| {
+        s.record();
+        steps.push(Step { name, from: s.states - 2, to: s.states - 1, guess: Guess::Tree });
+    };
+
+    // the four creases of the preliminary base: diagonals as valleys, then the other two from
+    // the other side
+    let creases: [(V2, V2, V2, bool, &str, &str); 4] = [
+        ([-2.0, 0.0], [2.0, 0.0], [0.0, -1.0], false, "fold corner to corner", "open"),
+        ([0.0, -2.0], [0.0, 2.0], [-1.0, 0.0], false, "fold the other diagonal", "open"),
+        ([-1.0, -1.0], [1.0, 1.0], [1.0, -1.0], true, "fold edge to edge", "open"),
+        ([-1.0, 1.0], [1.0, -1.0], [-1.0, -1.0], true, "fold the other way", "open"),
+    ];
+    for (a, b, side, mountain, name, open) in creases {
+        let flat = s.states - 1;
+        s.fold(&Fold { a, b, side, through: &all, piece: &all, mountain, tag: 0 });
+        mark(&mut s, &mut steps, name);
+        s.restore(flat);
+        mark(&mut s, &mut steps, open);
+    }
+    for f in &mut s.faces {
+        f.tags = tri(f);
+    }
+
+    // collapse: the lower quadrant stays, the rest folds behind it
+    let (rx, r0, rn) = (Iso::reflection([0.0, 0.0], [1.0, 1.0]), Iso::reflection([0.0, 0.0], [1.0, 0.0]), Iso::reflection([0.0, 0.0], [1.0, -1.0]));
+    let i2 = rn;
+    let i3 = r0.then(&i2);
+    let i4 = rx.then(&i3);
+    let i7 = rx;
+    let i6 = r0.then(&i7);
+    let poses = [(Iso::ID, 3), (Iso::ID, 3), (i2, 2), (i3, 1), (i4, 0), (i4, 0), (i6, 1), (i7, 2)];
+    for f in &mut s.faces {
+        let (iso, key) = poses[f.tags.trailing_zeros() as usize];
+        f.iso = iso;
+        f.key = key;
+    }
+    mark(&mut s, &mut steps, "collapse into the square base");
+
+    let (kl, kr, b, b2): (V2, V2, V2, V2) = ([-k, -k], [k, -k], [0.0, -2.0], [0.0, 2.0 - 2.0 * k]);
+    let (ll, rr): (V2, V2) = ([-1.0, 1.0 - 2.0 * k], [1.0, 1.0 - 2.0 * k]);
+    // a petal fold is three reflections: the front layer up, its sides in, the layer behind in
+    for (group, tag, mountain, left, right, name) in [
+        (0b11u32, PETAL_F, false, (1u32, 1u32 << 7), (2u32, 4u32), "petal fold the front"),
+        (0b11_0000, PETAL_B, true, (1 << 5, 1 << 6), (1 << 4, 1 << 3), "petal fold the back"),
+    ] {
+        let lower = move |f: &Face| f.tags & group != 0;
+        s.fold(&Fold { a: kl, b: kr, side: b, through: &lower, piece: &all, mountain, tag });
+        for (side_tris, k_pt, flipped, low) in [(left, kl, ll, [-1.0, -1.0]), (right, kr, rr, [1.0, -1.0])] {
+            let wing = move |f: &Face| f.tags & side_tris.0 != 0 && f.has(tag);
+            s.fold(&Fold { a: k_pt, b: b2, side: flipped, through: &wing, piece: &all, mountain, tag: 0 });
+            let behind = move |f: &Face| f.tags & side_tris.1 != 0;
+            s.fold(&Fold { a: k_pt, b, side: low, through: &behind, piece: &all, mountain, tag: 0 });
+        }
+        mark(&mut s, &mut steps, name);
+    }
+
+    // narrow the legs: the lower edges of the front, then of the back, to the centre
+    for (group, mountain, name) in [(FRONT, false, "narrow the front"), (BACK, true, "narrow the back")] {
+        for k_pt in [kl, kr] {
+            let d = unit(add(unit(sub(k_pt, b)), [0.0, 1.0]));
+            let layers = move |f: &Face| f.tags & group != 0;
+            s.fold(&Fold { a: b, b: add(b, d), side: k_pt, through: &layers, piece: &all, mountain, tag: 0 });
+        }
+        mark(&mut s, &mut steps, name);
+    }
+
+    // neck and tail: inside reverse folds about a point of the axis
+    let p: V2 = [0.0, shape.pivot];
+    let front = |f: &Face| f.tags & FRONT != 0;
+    for (sign, lean, tag, name) in [(-1.0, shape.neck, NECK, "reverse fold the neck"), (1.0, shape.tail, TAIL, "reverse fold the tail")] {
+        let up: V2 = [sign * lean.sin(), lean.cos()];
+        let d = unit(add([0.0, -1.0], up));
+        let half = move |f: &Face| sign * f.centroid()[0] > 1e-9;
+        s.reverse(&Fold { a: p, b: add(p, d), side: [sign * 0.02, -1.9], through: &half, piece: &all, mountain: false, tag }, &front);
+        mark(&mut s, &mut steps, name);
+        steps.last_mut().unwrap().guess = Guess::Reverse { pivot: p, from: [0.0, -1.0], to: up, front: FRONT };
+    }
+
+    // head: one more reverse fold near the tip of the neck
+    let up: V2 = [-shape.neck.sin(), shape.neck.cos()];
+    let reach = 2.0 + shape.pivot;
+    let at = add(p, mul(up, reach - shape.head));
+    let (c, sn) = (shape.beak.cos(), shape.beak.sin());
+    let down: V2 = [up[0] * c - up[1] * sn, up[0] * sn + up[1] * c];
+    let d = unit(add(up, down));
+    let neck = |f: &Face| f.has(NECK);
+    s.reverse(&Fold { a: at, b: add(at, d), side: add(p, mul(up, reach)), through: &neck, piece: &all, mountain: false, tag: HEAD }, &front);
+    mark(&mut s, &mut steps, "reverse fold the head");
+    steps.last_mut().unwrap().guess = Guess::Reverse { pivot: at, from: up, to: down, front: FRONT };
+
+    Crane { sheet: s, steps }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mesh::Model;
+
+    #[test]
+    fn the_paper_is_never_torn() {
+        let c = crane(Shape::default());
+        let (gap, state) = c.sheet.tear();
+        assert!(gap < 1e-9, "a shared edge opens by {gap} in state {state}");
+    }
+
+    #[test]
+    fn the_mesh_conforms() {
+        let c = crane(Shape::default());
+        let m = Model::build(&c.sheet);
+        println!("{} faces, {} vertices, {} triangles, {} hinges, {} states", m.faces, m.paper.len(), m.tris.len(), m.hinges.len(), m.states);
+        for s in 0..m.states {
+            let x = m.flat(s);
+            for (i, j, l0) in &m.edges {
+                let (a, b) = (x[*i as usize], x[*j as usize]);
+                let l = ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+                assert!((l - l0).abs() < 1e-7, "state {s}: edge {i}-{j} is {l}, paper {l0}");
+            }
+        }
+    }
+}

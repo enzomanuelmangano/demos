@@ -2,7 +2,7 @@
 # module (gpu/), where every demo the RN app draws with Skia or WebGPU is drawn with wgpu.
 [workspace]
 exclude = [".exact/checkout"]
-members = ["web", "apple", "gpu", "packages/motion", "packages/gestures", "packages/draw2d", "packages/noise", "packages/pressto"]
+members = ["web", "apple", "gpu", "packages/motion", "packages/gestures", "packages/draw2d", "packages/noise", "packages/pressto", "packages/origami"]
 resolver = "2"
 
 [workspace.package]

@@ -1,0 +1,17 @@
+# Paper as geometry and physics, for the Demos app's origami surfaces: exact flat-folded states
+# (reflections + layer order) and a compliant bar-and-hinge solver for the motion between them.
+[package]
+name = "origami"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Flat-folded origami states with layer order, and a compliant solver for the folds between them"
+publish = false
+
+[lib]
+name = "origami"
+
+[lints]
+workspace = true
