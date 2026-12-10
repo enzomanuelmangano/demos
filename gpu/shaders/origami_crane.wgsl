@@ -150,6 +150,8 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let l = normalize(u.light.xyz);
     let view = normalize(u.eye.xyz - i.world);
     let frag = i.clip.xy;
+    // how much paper a pixel covers across each crease (taken here, before any branch)
+    let pixel = fwidth(i.crease);
     if (u.light.w > 0.5) { return vec4<f32>(i.paper.w, i.paper.z, fract(i.crease.x), 1.0); }
     if (i.paper.w > 0.5) {
         // the table: matte, lit in a pool around the paper, the rest falling away
@@ -170,7 +172,10 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     // a crease breaks the fibres: a light, slightly rough line that stays when the paper opens
     // (each crease appears as the step that makes it goes by)
     let made = clamp(vec4<f32>(u.shadow.w) - (i.born - vec4<f32>(1.0)), vec4<f32>(0.0), vec4<f32>(1.0));
-    let lines = made * exp(-i.crease * i.crease / (0.006 * 0.006));
+    // a line thinner than a pixel is drawn a pixel wide and fainter, as much ink as before, so
+    // it does not crawl as the paper moves under the pixels
+    let width = max(vec4<f32>(0.006), pixel * 0.9);
+    let lines = made * exp(-i.crease * i.crease / (width * width)) * (vec4<f32>(0.006) / width);
     let halos = made * exp(-i.crease / 0.03);
     let line = max(max(lines.x, lines.y), max(lines.z, lines.w));
     let halo = max(max(halos.x, halos.y), max(halos.z, halos.w));
