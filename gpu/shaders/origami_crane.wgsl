@@ -17,7 +17,7 @@ struct Uniforms {
     light: vec4<f32>,
     // Canvas size in device pixels, scale, whether the target encodes sRGB itself.
     canvas: vec4<f32>,
-    // Shadow map: texels across, world depth it spans, world width it spans, unused.
+    // Shadow map: texels across, world depth it spans, world width it spans; w: the time on the states' clock.
     shadow: vec4<f32>,
     // What the camera looks at (xyz) and the paper's reach from it.
     focus: vec4<f32>,
@@ -31,8 +31,9 @@ struct In {
     @location(1) normal: vec3<f32>,
     // Paper xy, how deep in the stack (0 top .. 1 bottom), 1 for the table.
     @location(2) paper: vec4<f32>,
-    // Distance on the paper to the two nearest creases.
-    @location(3) crease: vec2<f32>,
+    // Distance on the paper to the four nearest creases, and the state each is made in.
+    @location(3) crease: vec4<f32>,
+    @location(4) born: vec4<f32>,
 };
 
 struct Out {
@@ -40,7 +41,8 @@ struct Out {
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) paper: vec4<f32>,
-    @location(3) crease: vec2<f32>,
+    @location(3) crease: vec4<f32>,
+    @location(4) @interpolate(flat) born: vec4<f32>,
 };
 
 @vertex
@@ -52,6 +54,7 @@ fn vs(v: In) -> Out {
     o.normal = v.normal;
     o.paper = v.paper;
     o.crease = v.crease;
+    o.born = v.born;
     return o;
 }
 
@@ -155,7 +158,7 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
         let key = lit(i.world, frag, 1.0) * max(l.z, 0.0);
         let sky = 0.55 + 0.45 * lit(i.world, frag, 9.0);
         let grain = 1.0 + 0.03 * (noise(i.world.xy * 90.0) - 0.5);
-        let c = TABLE * grain * (KEY * key * (0.25 + 0.75 * pool) + SKY * sky * (0.5 + 0.5 * pool));
+        let c = TABLE * grain * (KEY * key * (0.55 + 0.45 * pool) + SKY * sky * (0.8 + 0.2 * pool));
         return finish(c * 0.36, frag);
     }
     // the mesh is wound counter-clockwise on the paper's dyed side
@@ -165,9 +168,12 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     var base = select(vec3<f32>(0.86, 0.85, 0.80), vec3<f32>(0.66, 0.035, 0.03), front);
     base = base * (1.0 + 0.22 * (weave - 0.5));
     // a crease breaks the fibres: a light, slightly rough line that stays when the paper opens
-    let crease = min(i.crease.x, i.crease.y);
-    let line = exp(-crease * crease / (0.006 * 0.006));
-    let halo = exp(-crease / 0.03);
+    // (each crease appears as the step that makes it goes by)
+    let made = clamp(vec4<f32>(u.shadow.w) - (i.born - vec4<f32>(1.0)), vec4<f32>(0.0), vec4<f32>(1.0));
+    let lines = made * exp(-i.crease * i.crease / (0.006 * 0.006));
+    let halos = made * exp(-i.crease / 0.03);
+    let line = max(max(lines.x, lines.y), max(lines.z, lines.w));
+    let halo = max(max(halos.x, halos.y), max(halos.z, halos.w));
     base = mix(base, base * 1.25 + vec3<f32>(0.05), line * 0.55) * (1.0 - 0.10 * halo * (1.0 - line));
 
     let ndl = dot(n, l);

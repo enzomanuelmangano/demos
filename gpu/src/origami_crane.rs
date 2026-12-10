@@ -22,8 +22,8 @@ const SAMPLES: u32 = 4;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 /// Frames solved per step.
 const FRAMES: usize = 24;
-/// Floats per vertex: position, normal, (paper xy, depth in the stack, 1 on the table), distance to two creases.
-const STRIDE: usize = 12;
+/// Floats per vertex: position, normal, (paper xy, depth in the stack, 1 on the table), distance to four creases, the state each was made in.
+const STRIDE: usize = 18;
 /// Texels across the shadow map.
 const SHADOW: u32 = 2048;
 
@@ -83,9 +83,11 @@ struct Scene {
     model: Model,
     /// `[step][frame][vertex]`, solved on demand.
     baked: Vec<Option<Vec<Vec<[f32; 3]>>>>,
-    /// For each triangle, the distance from each of its vertices to the two creases of its
-    /// face nearest to it, on the paper.
-    crease: Vec<[[f32; 2]; 3]>,
+    /// For each triangle, the distance from each of its vertices to the four creases of its
+    /// face nearest to it, on the paper, and the state each crease is first folded in.
+    crease: Vec<([[f32; 4]; 3], [f32; 4])>,
+    /// The state each hinge is first folded in.
+    born: Vec<f32>,
 }
 
 impl Scene {
@@ -93,13 +95,15 @@ impl Scene {
         let crane = crane(Shape::default());
         let model = Model::build(&crane.sheet);
         let baked = vec![None; crane.steps.len()];
-        let mut lines: Vec<Vec<([f64; 2], [f64; 2])>> = vec![Vec::new(); model.faces];
-        for h in model.hinges.iter().filter(|h| h.fa != h.fb) {
-            let line = (model.paper[h.p as usize], model.paper[h.q as usize]);
+        // a crease exists from the first state its two faces are folded on each other in
+        let born: Vec<f32> = model.hinges.iter().map(|h| (0..model.states).find(|&s| !model.iso[s][h.fa as usize].near(&model.iso[s][h.fb as usize])).map_or(1e3, |s| s as f32)).collect();
+        let mut lines: Vec<Vec<([f64; 2], [f64; 2], f32)>> = vec![Vec::new(); model.faces];
+        for (h, &born) in model.hinges.iter().zip(&born).filter(|(h, _)| h.fa != h.fb) {
+            let line = (model.paper[h.p as usize], model.paper[h.q as usize], born);
             lines[h.fa as usize].push(line);
             lines[h.fb as usize].push(line);
         }
-        let far = |p: [f64; 2], (a, b): ([f64; 2], [f64; 2])| {
+        let far = |p: [f64; 2], (a, b, _): ([f64; 2], [f64; 2], f32)| {
             let (d, v) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
             (d[0] * v[1] - d[1] * v[0]).abs() / (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-12)
         };
@@ -108,10 +112,10 @@ impl Scene {
             let centre = [(p[0][0] + p[1][0] + p[2][0]) / 3.0, (p[0][1] + p[1][1] + p[2][1]) / 3.0];
             let mut near = lines[face as usize].clone();
             near.sort_by(|a, b| far(centre, *a).total_cmp(&far(centre, *b)));
-            let d = |k: usize, v: usize| near.get(k).map_or(1e3, |line| far(p[v], *line) as f32);
-            [[d(0, 0), d(1, 0)], [d(0, 1), d(1, 1)], [d(0, 2), d(1, 2)]]
+            let d = |v: usize| std::array::from_fn(|k| near.get(k).map_or(1e3, |line| far(p[v], *line) as f32));
+            ([d(0), d(1), d(2)], std::array::from_fn(|k| near.get(k).map_or(1e3, |line| line.2)))
         }).collect();
-        Scene { crane, model, baked, crease }
+        Scene { crane, model, baked, crease, born }
     }
 
     fn frames(&mut self, step: usize) -> &Vec<Vec<[f32; 3]>> {
@@ -129,13 +133,14 @@ impl Scene {
     }
 
     /// The mesh at `at`, as vertex floats (three vertices per triangle).
-    fn vertices(&mut self, at: f64, gap: f64, out: &mut Vec<f32>) {
+    /// Returns the time on the states' clock (state `n` is reached at `n`).
+    fn vertices(&mut self, at: f64, gap: f64, out: &mut Vec<f32>) -> f32 {
         let steps = self.crane.steps.len();
         let at = at.clamp(0.0, steps as f64);
         let step = (at.floor() as usize).min(steps - 1);
         let whole = at - step as f64;
         // the folds on the back are made with the paper turned over: the turn takes the start of the step
-        let back = |i: usize| self.crane.steps[i].name.ends_with("the back");
+        let back = |i: usize| self.crane.steps[i].back;
         let turns = back(step) != (step > 0 && back(step - 1));
         let (turn, t) = if turns { (smooth((whole / TURN).min(1.0)), ((whole - TURN) / (1.0 - TURN)).max(0.0)) } else { (0.0, whole) };
         let turned = (if step > 0 && back(step - 1) { 1.0 } else { 0.0 } + turn) * std::f64::consts::PI;
@@ -185,10 +190,12 @@ impl Scene {
             lift[face] = [n[0] * up, n[1] * up, n[2] * up];
         }
         out.clear();
-        let mut emit = |p: [[f32; 3]; 3], paper: [[f64; 2]; 3], depth: f32, crease: [[f32; 2]; 3]| {
+        let mut emit = |p: [[f32; 3]; 3], paper: [[f64; 2]; 3], depth: f32, (crease, born): ([[f32; 4]; 3], [f32; 4])| {
             let n = unit(cross(sub(p[1], p[0]), sub(p[2], p[0])));
             for k in 0..3 {
-                out.extend_from_slice(&[p[k][0], p[k][1], p[k][2], n[0], n[1], n[2], paper[k][0] as f32, paper[k][1] as f32, depth, 0.0, crease[k][0], crease[k][1]]);
+                out.extend_from_slice(&[p[k][0], p[k][1], p[k][2], n[0], n[1], n[2], paper[k][0] as f32, paper[k][1] as f32, depth, 0.0]);
+                out.extend_from_slice(&crease[k]);
+                out.extend_from_slice(&born);
             }
         };
         for (ti, tri) in m.tris.iter().enumerate() {
@@ -196,7 +203,7 @@ impl Scene {
             let v = |k: usize| tri[k] as usize;
             emit([add(x[v(0)], lift[face]), add(x[v(1)], lift[face]), add(x[v(2)], lift[face])], [m.paper[v(0)], m.paper[v(1)], m.paper[v(2)]], depth[face], self.crease[ti]);
         }
-        for h in &m.hinges {
+        for (h, &born) in m.hinges.iter().zip(&self.born) {
             let (p, q, fa, fb) = (h.p as usize, h.q as usize, h.fa as usize, h.fb as usize);
             let d = sub(lift[fa], lift[fb]);
             if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 1e-12 {
@@ -204,9 +211,11 @@ impl Scene {
             }
             let (pa, qa, pb, qb) = (add(x[p], lift[fa]), add(x[q], lift[fa]), add(x[p], lift[fb]), add(x[q], lift[fb]));
             let shade = (depth[fa] + depth[fb]) / 2.0;
-            emit([qa, pa, pb], [m.paper[q], m.paper[p], m.paper[p]], shade, [[0.0, 1e3]; 3]);
-            emit([qa, pb, qb], [m.paper[q], m.paper[p], m.paper[q]], shade, [[0.0, 1e3]; 3]);
+            let spine = ([[0.0, 1e3, 1e3, 1e3]; 3], [born, 1e3, 1e3, 1e3]);
+            emit([qa, pa, pb], [m.paper[q], m.paper[p], m.paper[p]], shade, spine);
+            emit([qa, pb, qb], [m.paper[q], m.paper[p], m.paper[q]], shade, spine);
         }
+        (from as f64 + t.min(1.0)) as f32
     }
 }
 
@@ -315,13 +324,13 @@ impl Surface for OrigamiCrane {
         if self.drawn == Some((view, size)) {
             return view.auto;
         }
-        scene.vertices(view.at, view.gap, &mut self.vertices);
+        let clock = scene.vertices(view.at, view.gap, &mut self.vertices);
         let paper = (self.vertices.len() / STRIDE) as u32;
         let (centre, reach) = bounds(&self.vertices);
         // the table, just under the paper
         let (far, under) = (150.0, -0.012);
         for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-            self.vertices.extend_from_slice(&[centre[0] + x * far, centre[1] + y * far, under, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1e3, 1e3]);
+            self.vertices.extend_from_slice(&[centre[0] + x * far, centre[1] + y * far, under, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1e3, 1e3, 1e3, 1e3, 1e3, 1e3, 1e3, 1e3]);
         }
         let gpu = self.gpu.as_mut().unwrap();
         let bytes: &[u8] = bytes_of(&self.vertices);
@@ -346,7 +355,7 @@ impl Surface for OrigamiCrane {
             eye: [eye[0], eye[1], eye[2], 0.0],
             light: [light[0], light[1], light[2], view.debug],
             canvas: [size.0 as f32, size.1 as f32, frame.scale, srgb],
-            shadow: [SHADOW as f32, span[1], span[0], 0.0],
+            shadow: [SHADOW as f32, span[1], span[0], clock],
             focus: [centre[0], centre[1], centre[2], reach],
         };
         queue.write_buffer(&gpu.uniforms, 0, &u.bytes());
@@ -364,7 +373,7 @@ impl Surface for OrigamiCrane {
         pass.draw(0..paper, 0..1);
         drop(pass);
         // the sky above the table's far edge is the table's own far colour
-        let haze = if srgb > 0.5 { 0.045 } else { 0.24 };
+        let haze = if srgb > 0.5 { 0.19 } else { 0.47 };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("origami crane"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -446,7 +455,7 @@ fn build(device: &wgpu::Device, format: wgpu::TextureFormat, generation: u32, si
         layout: &layout,
         entries: &[wgpu::BindGroupEntry { binding: U.binding, resource: uniforms.as_entire_binding() }, wgpu::BindGroupEntry { binding: SHADOW_MAP.binding, resource: wgpu::BindingResource::TextureView(&shadow) }],
     });
-    let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2];
+    let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4];
     let shadow_shader = device.create_shader_module(caster::module());
     let shadow_layout = device.create_bind_group_layout(&caster::GROUP_0);
     let shadow_bind = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("origami crane shadow"), layout: &shadow_layout, entries: &[wgpu::BindGroupEntry { binding: caster::U.binding, resource: uniforms.as_entire_binding() }] });

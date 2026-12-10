@@ -41,6 +41,8 @@ pub struct Step {
     pub from: usize,
     pub to: usize,
     pub guess: Guess,
+    /// Folded with the paper turned over (the fold is made on its back).
+    pub back: bool,
 }
 
 pub struct Crane {
@@ -62,7 +64,7 @@ pub fn crane(shape: Shape) -> Crane {
     s.record();
     let mark = |s: &mut Sheet, steps: &mut Vec<Step>, name: &'static str| {
         s.record();
-        steps.push(Step { name, from: s.states - 2, to: s.states - 1, guess: Guess::Tree });
+        steps.push(Step { name, from: s.states - 2, to: s.states - 1, guess: Guess::Tree, back: false });
     };
 
     // the four creases of the preliminary base: diagonals as valleys, then the other two from
@@ -159,6 +161,10 @@ pub fn crane(shape: Shape) -> Crane {
         s.fold(&Fold { a: wl, b: wr, side: [0.0, 1.0], through: &flap, piece: &all, mountain, tag: 0 });
     }
     mark(&mut s, &mut steps, "fold the wings down");
+    // the book folds, the collapse, and each second half of a symmetric pair are made on the back
+    for i in [4, 5, 6, 7, 8, 10, 12] {
+        steps[i].back = true;
+    }
 
     Crane { sheet: s, steps }
 }
