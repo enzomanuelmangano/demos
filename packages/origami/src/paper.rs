@@ -66,7 +66,7 @@ pub struct Params {
 
 impl Default for Params {
     fn default() -> Self {
-        Params { substeps: 24, thickness: 0.006, gravity: 12.0, stiff: 0.4, crease: 8.0, damping: 6.0, friction: 0.5, closed: 0.02, grip: 4000.0, press: 4.0, flat: 0.15, rub: 0.3, reach: 0.05 }
+        Params { substeps: 24, thickness: 0.006, gravity: 12.0, stiff: 0.4, crease: 8.0, damping: 6.0, friction: 0.5, closed: 0.02, grip: 4000.0, press: 4.0, flat: 0.03, rub: 0.3, reach: 0.05 }
     }
 }
 
@@ -99,6 +99,11 @@ pub struct Paper {
     pub bends: Vec<Bend>,
     /// Where a hand holds each vertex, if one does.
     pub held: Vec<Option<V3>>,
+    /// Where a hand carries each vertex to, if one does: the hand that makes the fold.
+    pub carried: Vec<Option<V3>>,
+    /// How much of their stiffness the creases put into reaching their aim: 1 when the creases
+    /// lead the fold, less while a hand leads and they only follow.
+    pub drive: f64,
     /// The vertices of each flat piece (the faces between the creases made so far), and its
     /// middle on the sheet (by mass).
     pub faces: Vec<Vec<u32>>,
@@ -213,7 +218,7 @@ impl Paper {
             let c = f.iter().fold([0.0, 0.0], |c, &v| [c[0] + rest[v as usize][0] * mass[v as usize], c[1] + rest[v as usize][1] * mass[v as usize]]);
             [c[0] / m, c[1] / m]
         }).collect();
-        Paper { params, prev: x.clone(), v: vec![[0.0; 3]; n], w: mass.iter().map(|m| 1.0 / m).collect(), held: vec![None; n], faces, centre, near: Vec::new(), side: HashMap::new(), rest, x, tris, tri_face, vert_face, edges, bends }
+        Paper { params, prev: x.clone(), v: vec![[0.0; 3]; n], w: mass.iter().map(|m| 1.0 / m).collect(), held: vec![None; n], carried: vec![None; n], drive: 1.0, faces, centre, near: Vec::new(), side: HashMap::new(), rest, x, tris, tri_face, vert_face, edges, bends }
     }
 
     /// Makes the creases a step needs: a crease of the pattern is only paper until the first
@@ -290,6 +295,15 @@ impl Paper {
         }
     }
 
+    /// The hand that makes the fold carries these vertices to these places (and lets go of
+    /// every other it carried).
+    pub fn carry(&mut self, to: &[(usize, V3)]) {
+        self.carried.iter_mut().for_each(|c| *c = None);
+        for &(v, at) in to {
+            self.carried[v] = Some(at);
+        }
+    }
+
     /// One frame of `dt` seconds.
     pub fn step(&mut self, dt: f64) {
         let p = self.params;
@@ -312,6 +326,12 @@ impl Paper {
                     self.x[i][2] -= p.press * p.gravity * h * h;
                 }
             }
+            for i in 0..self.x.len() {
+                if let Some(at) = self.carried[i] {
+                    let s = self.w[i] / (self.w[i] + 1.0 / (p.grip * h * h));
+                    self.x[i] = add(self.x[i], mul(sub(at, self.x[i]), s));
+                }
+            }
             // the paper bends, and folds on its creases
             for b in &self.bends {
                 let (theta, g) = dihedral(&self.x, &b.h);
@@ -322,7 +342,8 @@ impl Paper {
                 } else if c < -std::f64::consts::PI {
                     c += std::f64::consts::TAU;
                 }
-                let denom: f64 = (0..4).map(|k| self.w[ids[k]] * dot(g[k], g[k])).sum::<f64>() + 1.0 / (b.k * h * h);
+                let k = if b.made { b.k * self.drive } else { b.k };
+                let denom: f64 = (0..4).map(|k| self.w[ids[k]] * dot(g[k], g[k])).sum::<f64>() + 1.0 / (k * h * h);
                 if denom < 1e-12 {
                     continue;
                 }
@@ -395,7 +416,9 @@ impl Paper {
                 let n = mul(n, side / len(n).max(1e-12));
                 let d = len(u);
                 // on the side it came from: kept `gap` away; through to the other: brought back
-                let (dir, dist) = if side != 0.0 && dot(u, n) < 0.0 { (n, dot(u, n)) } else if d > 1e-9 { (mul(u, 1.0 / d), d) } else if side != 0.0 { (n, 0.0) } else { continue };
+                // (beside it, past one of its edges, there is no side to be on: only a distance)
+                let over = bary.iter().all(|&b| b > 1e-4);
+                let (dir, dist) = if over && side != 0.0 && dot(u, n) < 0.0 { (n, dot(u, n)) } else if d > 1e-9 { (mul(u, 1.0 / d), d) } else if side != 0.0 { (n, 0.0) } else { continue };
                 if dist >= gap {
                     continue;
                 }
@@ -502,7 +525,7 @@ impl Paper {
         for v in &mut self.v {
             *v = [0.0; 3];
         }
-        for at in self.held.iter_mut().flatten() {
+        for at in self.held.iter_mut().chain(self.carried.iter_mut()).flatten() {
             *at = [-at[0], at[1], top - at[2] + floor];
         }
     }
@@ -586,8 +609,9 @@ impl Meter {
         m.contacts = paper.near.len();
         for &(v, ti, gap, side) in &paper.near {
             let q = paper.tris[ti as usize].map(|i| paper.x[i as usize]);
-            let u = sub(paper.x[v as usize], closest(paper.x[v as usize], q).0);
-            if side != 0.0 && dot(u, cross(sub(q[1], q[0]), sub(q[2], q[0]))) * side < 0.0 {
+            let (c, bary) = closest(paper.x[v as usize], q);
+            let u = sub(paper.x[v as usize], c);
+            if bary.iter().all(|&b| b > 1e-4) && side != 0.0 && dot(u, cross(sub(q[1], q[0]), sub(q[2], q[0]))) * side < 0.0 {
                 m.through += 1;
             } else if len(u) < gap * 0.9 {
                 m.pressed += 1;
