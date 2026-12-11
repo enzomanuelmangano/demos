@@ -87,6 +87,11 @@ private struct StreamRenderer: TextRenderer {
     }
 }
 
+/// The demo's face (Allo, bundled with the app), or the system's at that weight if it is missing.
+private func allo(_ name: String, _ size: CGFloat, _ weight: Font.Weight) -> Font {
+    UIFont(name: name, size: size) != nil ? .custom(name, fixedSize: size) : .system(size: size, weight: weight)
+}
+
 /// One text and its line, writing themselves out from the moment they appear.
 private struct StreamPage: View {
     let heading: String
@@ -99,13 +104,12 @@ private struct StreamPage: View {
         let total = headingTime + Double(line.count) * streamGap + streamTake + 0.1
         VStack(alignment: .leading, spacing: 6) {
             Text(heading)
-                .font(.system(size: 26, weight: .bold))
-                .tracking(-0.5)
+                .font(allo("Allo-Bold", 26, .bold))
+                .tracking(-0.3)
                 .foregroundStyle(Color(.sRGB, red: 30 / 255, green: 28 / 255, blue: 24 / 255, opacity: 0.88))
                 .textRenderer(StreamRenderer(elapsed: elapsed, after: 0))
             Text(line)
-                .font(.system(size: 15, weight: .regular))
-                .tracking(-0.1)
+                .font(allo("Allo-Regular", 15, .regular))
                 .lineSpacing(3)
                 .foregroundStyle(Color(.sRGB, red: 30 / 255, green: 28 / 255, blue: 24 / 255, opacity: 0.62))
                 .textRenderer(StreamRenderer(elapsed: elapsed, after: headingTime))
