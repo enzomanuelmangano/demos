@@ -5,6 +5,7 @@
 // (round it and over it), two fingers bring it closer, a double tap puts the camera back.
 // The paper, its folds and its light are drawn in Rust (gpu/src/origami_crane.rs, packages/origami).
 // Haptics: selection as the paper passes a resting point.
+use PressableScale from "pressto"
 use DemoEnv, demoButtonRow from "../env.contract"
 
 // One field of the surface's "act|acts|part|title|how" words.
@@ -113,20 +114,26 @@ component OrigamiCrane
                 column height="100%" width="100%" background-color="rgba(30, 28, 24, 0.8)"
                   transform-origin="0% 50%" scale=`${tenths / 10} 1` transition="scale 140ms linear"
         row align-items="center" gap=12
-          button appearance="none" press=back aria-label="Previous step" testId="origami-crane-back" pointer-events="auto"
-            width=52 height=52 border-radius=26 background-color="rgba(30, 28, 24, 0.08)"
-            display="flex" align-items="center" justify-content="center"
-            opacity=(step > 0 ? 1 : 0.3) transition="opacity 400ms cubic-bezier(0.19, 1, 0.22, 1)"
-            svg width=18 height=18 viewBox="0 0 512 512" aria-hidden=true
-              path d="M379 432 341 469 128 256 341 43 379 80 204 256Z" fill="rgba(30, 28, 24, 0.75)"
+          view width=52 height=52 pointer-events="auto" opacity=(step > 0 ? 1 : 0.35)
+            transition="opacity 400ms cubic-bezier(0.19, 1, 0.22, 1)"
+            PressableScale(press=back)
+              column width=52 height=52 border-radius=26 background-color=(env.web ? "rgba(30, 28, 24, 0.08)" : "transparent")
+                align-items="center" justify-content="center" aria-label="Previous step" testId="origami-crane-back"
+                glass-pane glass-style="regular" corner-size="26"
+                  interactive="false" continuous="true" position="absolute" inset=0
+                  pointer-events="none" aria-hidden=true
+                image "symbol:icon.chevron-backward" font-size=20 font-weight=600 color="rgba(30, 28, 24, 0.78)" aria-hidden=true
           column flex=1 align-items="center" gap=3
             text (begun ? "Slide to fold" : "Slide here to fold by hand") font-size=13 font-weight=600 line-height="16px"
               color="rgba(30, 28, 24, 0.55)" text-align="center"
             text "Drag the paper to turn it · pinch to zoom" font-size=11 font-weight=400 line-height="14px"
               color="rgba(30, 28, 24, 0.4)" text-align="center"
-          button appearance="none" press=next aria-label="Next step" testId="origami-crane-next" pointer-events="auto"
-            width=52 height=52 border-radius=26 background-color="rgba(30, 28, 24, 0.82)"
-            display="flex" align-items="center" justify-content="center"
-            opacity=(step < acts() ? 1 : 0.3) transition="opacity 400ms cubic-bezier(0.19, 1, 0.22, 1)"
-            svg width=18 height=18 viewBox="0 0 512 512" aria-hidden=true
-              path d="M133 432 171 469 384 256 171 43 133 80 308 256Z" fill="rgba(255, 252, 245, 0.92)"
+          view width=52 height=52 pointer-events="auto" opacity=(step < acts() ? 1 : 0.35)
+            transition="opacity 400ms cubic-bezier(0.19, 1, 0.22, 1)"
+            PressableScale(press=next)
+              column width=52 height=52 border-radius=26 background-color=(env.web ? "rgba(30, 28, 24, 0.82)" : "transparent")
+                align-items="center" justify-content="center" aria-label="Next step" testId="origami-crane-next"
+                glass-pane glass-style="regular" pane-tint="rgba(30, 28, 24, 0.82)" corner-size="26"
+                  interactive="false" continuous="true" position="absolute" inset=0
+                  pointer-events="none" aria-hidden=true
+                image "symbol:icon.chevron-backward" font-size=20 font-weight=600 color="rgba(255, 252, 245, 0.94)" aria-hidden=true rotate=180

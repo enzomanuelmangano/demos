@@ -420,6 +420,13 @@ impl Surface for OrigamiCrane {
                 }
                 match phase {
                     PointerPhase::Down if !on_list => {
+                        // (a finger whose lift never came, taken by the system, is forgotten: with
+                        // it still counted, one finger would read as two and turn nothing)
+                        if at_ms - self.moved_ms > 2500.0 {
+                            self.fingers.clear();
+                        }
+                        self.fingers.retain(|f| f.0 != id);
+                        self.moved_ms = at_ms;
                         self.fingers.push((id, x, y));
                         self.spin = (0.0, 0.0);
                         self.home = false;
