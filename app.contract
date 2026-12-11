@@ -114,6 +114,7 @@ fn closeZone(slug: string): string = (
   slug == "magnet-spring" ? "strip" :
   slug == "metaball" ? "0.24,0.37,0.76,0.63" :
   slug == "mnist" ? "0.12,0.48,0.88,0.84" :
+  slug == "origami-crane" ? "strip" :
   slug == "scroll-transition-3d" ? "strip" :
   slug == "scrollable-bottom-sheet" ? "0,0.41,1,1" :
   slug == "sculptures-in-words" ? "strip" :
