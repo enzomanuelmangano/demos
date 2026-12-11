@@ -114,6 +114,9 @@ private struct StreamPage: View {
                 .foregroundStyle(Color(.sRGB, red: 30 / 255, green: 28 / 255, blue: 24 / 255, opacity: 0.62))
                 .textRenderer(StreamRenderer(elapsed: elapsed, after: headingTime))
         }
+        // (the renderer's room for the blur widens what the text is given by as much on each
+        // side: taken back here, so a line wraps inside the box)
+        .padding(.trailing, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear {
             withAnimation(.linear(duration: total)) { elapsed = total }
