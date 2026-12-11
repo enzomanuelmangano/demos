@@ -98,13 +98,10 @@ component OrigamiCrane
       column position="absolute" left=24 right=24 top=(env.safeTop + demoButtonRow() + 4) height=wordsHeight()
         pointer-events="none" testId="origami-crane-caption"
         animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 250ms both"
-        // the part of the fold and the count: they stay where they are, and only their words change
-        row position="absolute" left=0 right=0 top=0 align-items="center" gap=8
-          text part(caption, 2).toUpperCase() font-size=11 font-family="Allo-Bold" line-height="14px" letter-spacing="1.2px"
-            color="rgba(30, 28, 24, 0.62)"
-          if act < acts()
-            text `${act + 1} of ${acts()}` font-size=11 font-family="Allo-Medium" line-height="14px" letter-spacing="0.4px"
-              color="rgba(30, 28, 24, 0.4)" font-variant-numeric="tabular-nums"
+        // which act of how many: it stays where it is, and only its number changes
+        if act < acts()
+          text `${act + 1} of ${acts()}` position="absolute" left=0 top=0 font-size=12 font-family="Allo-Medium" line-height="14px"
+            letter-spacing="0.4px" color="rgba(30, 28, 24, 0.45)" font-variant-numeric="tabular-nums"
         // the act's name and what to do: on iOS a native view writes them out glyph by glyph, each
         // coming into focus (modules/apple/StreamText.swift)
         if not env.web
