@@ -96,7 +96,9 @@ component DemoScreen
             position="absolute" inset=0 pointer-events="none" aria-hidden=true
         // The close button: a real SwiftUI glass button (`glass-button`, modules/apple/Demos.swift).
         // In a demo's sub-page it is Back and plays the demo's own way back instead of closing.
-        if not web
+        // (origami-crane shows neither: its words start at the top, and it closes by the swipe
+        // down from the top strip)
+        if not web and demo.slug != "origami-crane"
           glass-button press=closeOrBack caption=(subField != "" ? "Back" : "Close") kind=(subField != "" ? "back" : "close")
             symbol=(subField != "" ? "chevron.backward" : "xmark")
             aria-label=(subField != "" ? "Back" : "Close")

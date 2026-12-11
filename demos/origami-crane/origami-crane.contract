@@ -16,6 +16,9 @@ fn acts(): number = 27
 
 // How tall the page's words are at the top, and its controls at the bottom (the invisible list).
 fn wordsHeight(): number = 148
+// What stands above the words: on iOS nothing (the demo screen shows no close or info button
+// for this demo), on the web the page's close button.
+fn topRow(web: bool): number = web ? demoButtonRow() : 10
 fn listHeight(): number = 136
 
 // The arrival: the paper fades up as it comes down onto the table (the canvas moves it), and the
@@ -97,18 +100,24 @@ component OrigamiCrane
       step = num(m.slice(5))
   view
     column position="absolute" inset=0 background-color="#f1f1f1" testId="origami-crane"
-      canvas surface=origami_crane("", nexts, backs, env.safeTop + demoButtonRow() + wordsHeight(), env.safeBottom + listHeight(), env.safeBottom + 16 + 48 + 24) message=heard
+      canvas surface=origami_crane("", nexts, backs, env.safeTop + topRow(env.web) + wordsHeight(), env.safeBottom + listHeight(), env.safeBottom + 16 + 48 + 24) message=heard
         position="absolute" top=0 left=0 width="100%" height="100%"
         touch-action="none" testId="origami-crane-canvas" animation="craneArrive 700ms cubic-bezier(0.19, 1, 0.22, 1) both"
         aria-label="Drag the paper to turn it. Slide along the bottom to fold it."
       // the words: which part of the fold, the act's name, how it is done
-      column position="absolute" left=24 right=24 top=(env.safeTop + demoButtonRow() + 4) height=wordsHeight()
+      column position="absolute" left=24 right=24 top=(env.safeTop + topRow(env.web) + 4) height=wordsHeight()
         pointer-events="none" testId="origami-crane-caption"
         animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 250ms both"
-        // which act of how many: it stays where it is, and only its number changes
+        // which act of how many: its digits roll as it changes, on when the fold goes on and back
+        // when it goes back (`rolling-count`, modules/apple/Demos.swift)
         if act < acts()
-          text `${act + 1} of ${acts()}` position="absolute" left=0 top=0 font-size=12 font-family="Allo-Medium" line-height="14px"
-            letter-spacing="0.4px" color="rgba(30, 28, 24, 0.45)" font-variant-numeric="tabular-nums"
+          if not env.web
+            rolling-count count=`${act + 1} of ${acts()}` family="Allo-Medium" points="12" tint="#8e8d8a" tracking="0.4"
+              anchor="top-leading" down=(heading < 0 ? "true" : "false") seconds="0.35"
+              position="absolute" left=0 top=0 width=140 height=16 pointer-events="none"
+          if env.web
+            text `${act + 1} of ${acts()}` position="absolute" left=0 top=0 font-size=12 font-family="Allo-Medium" line-height="14px"
+              letter-spacing="0.4px" color="rgba(30, 28, 24, 0.45)" font-variant-numeric="tabular-nums"
         // the act's name and what to do: on iOS a native view writes them out glyph by glyph, each
         // coming into focus (modules/apple/StreamText.swift)
         if not env.web
