@@ -9,6 +9,19 @@ use crate::mesh::Model;
 const PUFF: f64 = 0.11;
 
 pub const TURN: f64 = 0.3;
+/// The share of the last step's motion that stands the crane up, before its wings come down.
+pub const STAND: f64 = 0.2;
+
+/// One thing done to the paper, between two points of the sequence where it rests.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Act {
+    /// The paper is turned over, before the step folded on its other side.
+    Turn(usize),
+    /// A step's fold.
+    Fold(usize),
+    /// The finished model is stood up.
+    Stand,
+}
 
 pub fn smooth(t: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
@@ -164,6 +177,34 @@ impl Scene {
         out
     }
 
+    /// Whether the paper is turned over at the start of `step`.
+    fn turns(&self, step: usize) -> bool {
+        let back = |i: usize| self.crane.steps[i].back;
+        back(step) != (step > 0 && back(step - 1))
+    }
+
+    /// Everything done to the paper, in order: for each act, the points of the sequence (`at`)
+    /// it starts and ends on. The paper is at rest at every one of them, so a reader can stop
+    /// there: a turn of the paper is its own act, and so is standing the crane up.
+    pub fn plan(&self) -> Vec<(f64, f64, Act)> {
+        let steps = self.crane.steps.len();
+        let mut out = Vec::new();
+        for step in 0..steps {
+            let (s, mut from) = (step as f64, step as f64);
+            if self.turns(step) {
+                out.push((s, s + TURN, Act::Turn(step)));
+                from = s + TURN;
+            }
+            if step + 1 == steps {
+                out.push((from, s + STAND, Act::Stand));
+                out.push((s + STAND, s + 0.5, Act::Fold(step)));
+            } else {
+                out.push((from, s + 1.0, Act::Fold(step)));
+            }
+        }
+        out
+    }
+
     /// The paper's pose at `at`, without thickness: where each vertex of the model is, turned
     /// and stood as the step has it and resting on the table (or `lift` above it). Sets `fit`.
     pub fn posed(&mut self, at: f64, lift: f32) -> Posed {
@@ -173,14 +214,14 @@ impl Scene {
         let whole = at - step as f64;
         // the folds on the back are made with the paper turned over: the turn takes the start of the step
         let back = |i: usize| self.crane.steps[i].back;
-        let turns = back(step) != (step > 0 && back(step - 1));
+        let turns = self.turns(step);
         let (turn, t) = if turns { (smooth((whole / TURN).min(1.0)), ((whole - TURN) / (1.0 - TURN)).max(0.0)) } else { (0.0, whole) };
         let turned = (if step > 0 && back(step - 1) { 1.0 } else { 0.0 } + turn) * std::f64::consts::PI;
         // the last step stands the crane up, then its wings come down to level (half way through
-        // the step); the two overlap a little, so it reads as one gesture
+        // the step): one after the other, so the paper rests between them (`plan`)
         let last = step + 1 == steps;
         let stand = if last { stood(t) * std::f64::consts::FRAC_PI_2 } else { 0.0 };
-        let eased = if last && t <= 0.5 { 0.5 * smooth(((t / 0.5 - 0.3) / 0.7).clamp(0.0, 1.0)) } else { t * t * (3.0 - 2.0 * t) };
+        let eased = if last && t <= 0.5 { 0.5 * smooth(((t - STAND) / (0.5 - STAND)).clamp(0.0, 1.0)) } else { t * t * (3.0 - 2.0 * t) };
         let f = eased * FRAMES as f64;
         let (i, w) = ((f.floor() as usize).min(FRAMES - 1), (f - f.floor().min((FRAMES - 1) as f64)) as f32);
         let frames = &self.baked[step];
@@ -297,5 +338,5 @@ impl Scene {
 
 /// How far the crane has stood up, through the first part of the last step's `t`.
 pub fn stood(t: f64) -> f64 {
-    smooth((t / 0.5 / 0.55).clamp(0.0, 1.0))
+    smooth((t / STAND).clamp(0.0, 1.0))
 }

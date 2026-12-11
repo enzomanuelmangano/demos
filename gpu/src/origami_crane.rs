@@ -12,8 +12,9 @@ use exact_gpu::wgpu;
 use exact_gpu::{Frame, InputEvent, PointerPhase, Surface, SurfaceError, Value};
 use origami::live::Live;
 use origami::paper::Params;
-use origami::play::{smooth, stood, Scene};
+use origami::play::{stood, Act, Scene};
 
+use crate::ui_scroll::{Snap, UiScroll, FAST};
 use crate::{gfx, shaders};
 use shaders::origami_crane::{entry, module, Uniforms, GROUP_0, SHADOW_MAP, U};
 use shaders::origami_crane_shadow as caster;
@@ -81,29 +82,63 @@ fn parse(spec: &str) -> View {
 
 /// How long the paper takes to arrive when the demo opens.
 const ARRIVE_MS: f64 = 1400.0;
-/// Degrees the paper turns per point of sideways drag.
+/// Degrees the paper turns per point of drag, sideways and up and down.
 const ORBIT: f64 = 0.3;
-/// How fast the paper gathers and loses speed on the fold's clock, per second squared.
-const GATHER: f64 = 7.0;
+const TILT: f64 = 0.22;
+/// The camera's pitch at rest, and how far a drag may take it: from nearly level with the
+/// table to straight above it.
+const PITCH: f64 = 44.0;
+const PITCHES: (f64, f64) = (7.0, 86.0);
+/// How close and how far a pinch may bring the paper.
+const ZOOMS: (f64, f64) = (0.6, 2.6);
+/// Points of scroll from one resting point of the fold to the next.
+const STOP: f64 = 220.0;
+/// How fast a turn of the paper dies away after the finger lets go, per second.
+const COAST: f64 = 4.5;
+/// Seconds a turn of the paper and standing the crane up take when an arrow plays them.
+const TURN_S: f64 = 0.75;
+const STAND_S: f64 = 0.7;
 
 #[derive(Default)]
 struct OrigamiCrane {
     view: View,
     lab: bool,
-    /// The demo's own place in the fold (the lab's comes from its URL), and its speed on the fold's clock, seconds per second.
+    /// The demo's own place in the fold (the lab's comes from its URL).
     at: f64,
-    speed: f64,
-    /// The step the arrows asked for (the step count is the finished crane).
-    goal: f64,
-    /// The turn a sideways drag has given the paper, degrees.
-    orbit: f64,
-    finger: Option<u32>,
-    touched_ms: f64,
+    /// Every act of the fold and the points it runs between (`Scene::plan`), with the seconds
+    /// an arrow takes to play it.
+    plan: Vec<(f64, f64, Act, f64)>,
+    /// The invisible list under the page's lower part: its offset is the place in the fold,
+    /// `STOP` points an act, resting only between acts.
+    scroll: Option<UiScroll>,
+    /// The resting point an arrow (or a key, or a wheel left alone) plays the fold to.
+    drive: Option<f64>,
+    /// The resting point last bound by the page, and the one last told to it.
+    bound: Option<f64>,
+    told: Option<usize>,
+    wheel_ms: Option<f64>,
+    /// Canvas size in points, and how much of it the page covers at the top and at the bottom:
+    /// the bottom is where the list is.
+    size: (f64, f64),
+    insets: (f64, f64),
+    /// What dragging the paper has done to the camera: degrees round it and over it, and a zoom.
+    orbit: (f64, f64),
+    zoom: f64,
+    /// Degrees a second the camera still turns at, after a finger let go.
+    spin: (f64, f64),
+    /// The camera goes back to where it started (a double tap).
+    home: bool,
+    /// Fingers on the paper: id, where, when it last moved.
+    fingers: Vec<(u32, f32, f32)>,
+    moved_ms: f64,
+    /// The last tap: when and where.
+    tap: Option<(f64, f32, f32)>,
+    down: Option<(f64, f32, f32, bool)>,
     stepped_ms: Option<f64>,
     /// When the demo first drew.
     born_ms: Option<f64>,
-    /// The step last announced.
-    said: Option<usize>,
+    /// The act last announced, and how far through it (in tenths).
+    said: Option<(usize, usize)>,
     posted: Vec<String>,
     scene: Option<Scene>,
     started: Option<f64>,
@@ -142,8 +177,9 @@ fn mul(a: &M4, b: &M4) -> M4 {
     m
 }
 
-/// The view-projection (rows) and the eye of an orbit camera looking at `target`.
-fn camera(view: &View, target: [f32; 3], reach: f32, aspect: f32) -> (M4, [f32; 3]) {
+/// The view-projection (rows) and the eye of an orbit camera looking at `target`, which is
+/// drawn `shift` of the canvas's half height above its middle.
+fn camera(view: &View, target: [f32; 3], reach: f32, aspect: f32, shift: f32) -> (M4, [f32; 3]) {
     let (y, p) = ((view.yaw as f32).to_radians(), (view.pitch as f32).to_radians());
     let dist = 9.0;
     let dir = [p.cos() * y.sin(), -p.cos() * y.cos(), p.sin()];
@@ -163,93 +199,138 @@ fn camera(view: &View, target: [f32; 3], reach: f32, aspect: f32) -> (M4, [f32; 
     let (near, far) = (1.0, 400.0);
     let sx = dist / half_w;
     let sy = sx * aspect;
-    let proj: M4 = [[sx, 0.0, 0.0, 0.0], [0.0, sy, 0.0, 0.0], [0.0, 0.0, far / (near - far), near * far / (near - far)], [0.0, 0.0, -1.0, 0.0]];
+    let proj: M4 = [[sx, 0.0, 0.0, 0.0], [0.0, sy, -shift, 0.0], [0.0, 0.0, far / (near - far), near * far / (near - far)], [0.0, 0.0, -1.0, 0.0]];
     (mul(&proj, &look), eye)
 }
 
+/// What the page says about an act: the part of the fold it belongs to, its name, and how it
+/// is done.
+fn words(act: Act) -> (&'static str, &'static str, &'static str) {
+    match act {
+        Act::Turn(4) => ("Creases", "Turn the paper over", "The next two creases are made from the other side, so they bend the other way."),
+        Act::Turn(9) => ("Bird base", "Turn the paper over", "The open point of the square faces you, ready for the first petal fold."),
+        Act::Turn(10) => ("Bird base", "Turn the paper over", "The same fold is waiting on the other side."),
+        Act::Turn(11) => ("Narrowing", "Turn the paper over", "Back to the front, to make the two lower points thinner."),
+        Act::Turn(13) => ("Narrowing", "Turn the paper over", "The same two folds, on the back."),
+        Act::Turn(_) => ("Shaping", "Turn the paper over", "Back to the front. The two thin points become the neck and the tail."),
+        Act::Fold(0) => ("Creases", "Fold corner to corner", "Bring one corner onto the opposite one and press the fold flat."),
+        Act::Fold(1) => ("Creases", "Unfold", "Open the paper again. The crease stays: it will guide the paper later."),
+        Act::Fold(2) => ("Creases", "Fold the other diagonal", "The same fold, between the other two corners."),
+        Act::Fold(3) => ("Creases", "Unfold", "Two creases now cross at the centre of the square."),
+        Act::Fold(4) => ("Creases", "Fold edge to edge", "Fold the paper in half, one side onto the other."),
+        Act::Fold(5) => ("Creases", "Unfold", "Open it once more."),
+        Act::Fold(6) => ("Creases", "Fold the other way", "In half again, across the crease just made."),
+        Act::Fold(7) => ("Creases", "Unfold", "Four creases cross at the centre. Everything after this follows them."),
+        Act::Fold(8) => ("Square base", "Collapse into a square", "Push the centre down and bring the four corners together. The creases do the work: the sheet closes into a small square."),
+        Act::Fold(9) => ("Bird base", "Petal fold the front", "Lift the corner of the top layer all the way up. Its two sides swing in to the middle and lie flat."),
+        Act::Fold(10) => ("Bird base", "Petal fold the back", "Lift, let the sides come in, flatten. This long diamond is the bird base."),
+        Act::Fold(11) => ("Narrowing", "Narrow the left side", "Fold the lower left edge of the top layer in to the centre line."),
+        Act::Fold(12) => ("Narrowing", "Narrow the right side", "Then the right edge, to meet it."),
+        Act::Fold(13) => ("Narrowing", "Narrow the left side", "The lower left edge to the centre line, as on the front."),
+        Act::Fold(14) => ("Narrowing", "Narrow the right side", "And the right one. Both lower points are thin now."),
+        Act::Fold(15) => ("Shaping", "Raise the neck", "An inside reverse fold: open one thin point a little and swing it up between the layers."),
+        Act::Fold(16) => ("Shaping", "Raise the tail", "The other point goes up the same way, on the other side."),
+        Act::Fold(17) => ("Shaping", "Fold the head", "Turn the tip of the neck down between its layers. That is the beak."),
+        Act::Stand => ("Crane", "Stand it up", "Pick the model up by its body, neck to one side and tail to the other."),
+        Act::Fold(_) => ("Crane", "Pull the wings down", "Fold both wings down until they are level. The body opens and fills out."),
+    }
+}
+
 impl OrigamiCrane {
-    fn steps(&self) -> usize {
-        self.scene.as_ref().map_or(17, |s| s.crane.steps.len())
-    }
-
-    /// Where the fold ends: half way through the last step, the wings level.
-    fn end(&self) -> f64 {
-        self.steps() as f64 - 0.5
-    }
-
-    /// Moves the demo's fold on by `dt` seconds; whether it is still moving.
-    /// Seconds into the whole fold at `at`: each step takes its own time (the bake's `pace`),
-    /// the last one up to its half, where the crane is done.
-    fn seconds(&self, at: f64) -> f64 {
-        let pace = self.pace();
-        let step = (at.floor().max(0.0) as usize).min(pace.len() - 1);
-        let span = if step + 1 == pace.len() { 0.5 } else { 1.0 };
-        pace[..step].iter().sum::<f64>() + (at - step as f64).min(span) / span * pace[step]
-    }
-
-    /// The point of the fold `seconds` in: the inverse of `seconds`.
-    fn unclock(&self, seconds: f64) -> f64 {
-        let pace = self.pace();
-        let mut left = seconds.max(0.0);
-        for (step, &p) in pace.iter().enumerate() {
-            let span = if step + 1 == pace.len() { 0.5 } else { 1.0 };
-            if left <= p || step + 1 == pace.len() {
-                return step as f64 + (left / p).min(1.0) * span;
+    /// The plan, made once the scene is there.
+    fn ensure(&mut self) {
+        let Some(scene) = &self.scene else { return };
+        if self.plan.is_empty() {
+            let pace = scene.pace.clone();
+            self.plan = scene
+                .plan()
+                .into_iter()
+                .map(|(from, to, act)| {
+                    let seconds = match act {
+                        Act::Turn(_) => TURN_S,
+                        Act::Stand => STAND_S,
+                        Act::Fold(step) => pace.get(step).copied().unwrap_or(1.2) * if step + 1 == pace.len() { 0.75 } else { 1.0 },
+                    };
+                    (from, to, act, seconds)
+                })
+                .collect();
+            self.zoom = 1.0;
+        }
+        let (max, port) = (self.plan.len() as f64 * STOP, self.size.0.max(1.0));
+        match &mut self.scroll {
+            Some(s) => {
+                s.max = max;
+                s.port = port;
             }
-            left -= p;
-        }
-        self.end()
-    }
-
-    fn pace(&self) -> Vec<f64> {
-        match &self.scene {
-            Some(scene) if scene.pace.len() == scene.crane.steps.len() => scene.pace.clone(),
-            _ => vec![1.2; self.steps()],
+            None => self.scroll = Some(UiScroll::new(self.bound.unwrap_or(0.0).clamp(0.0, self.plan.len() as f64) * STOP, max, port, FAST, Snap::IntervalCurrent(STOP))),
         }
     }
 
-    /// Moves the demo's fold on by `dt` seconds toward the step the arrows asked for; whether
-    /// it is still moving. The paper runs on the fold's own clock at one second a second, so
-    /// a big fold takes longer than a small one; it gathers speed and eases to a stop, and each
-    /// step eases in and out within itself, so a run of steps is one fold after another.
-    fn advance(&mut self, dt: f64) -> bool {
-        let (now, aim) = (self.seconds(self.at), self.seconds(self.goal.clamp(0.0, self.end())));
-        let left = aim - now;
-        if left.abs() < 1e-6 && self.speed.abs() < 1e-3 {
-            self.speed = 0.0;
+    /// The place in the fold, in acts: 3.5 is half way through the fourth.
+    fn place(&self) -> f64 {
+        self.scroll.as_ref().map_or(0.0, |s| (s.offset / STOP).clamp(0.0, self.plan.len() as f64))
+    }
+
+    /// The point of the sequence (`View::at`) the place `p` is.
+    fn at_of(&self, p: f64) -> f64 {
+        let Some(last) = self.plan.len().checked_sub(1) else { return 0.0 };
+        let i = (p.floor().max(0.0) as usize).min(last);
+        let (from, to, ..) = self.plan[i];
+        from + (to - from) * (p - i as f64).clamp(0.0, 1.0)
+    }
+
+    /// Plays the fold toward the resting point an arrow asked for, each act in its own time
+    /// (an act eases in and out within itself); whether it is still on its way.
+    fn play(&mut self, dt: f64) -> bool {
+        let Some(goal) = self.drive else { return false };
+        let p = self.place();
+        let left = goal - p;
+        if left.abs() < 1e-6 || self.plan.is_empty() {
+            self.drive = None;
             return false;
         }
-        // as fast as the clock, slower when it must stop in time
-        let want = left.signum() * (2.0 * GATHER * left.abs()).sqrt().min(1.0);
-        let step = GATHER * dt;
-        self.speed += (want - self.speed).clamp(-step, step);
-        let next = now + self.speed * dt;
-        let next = if (next - aim) * (now - aim) <= 0.0 { self.speed = 0.0; aim } else { next };
-        self.at = self.unclock(next);
+        let act = if left > 0.0 { (p + 1e-9).floor() } else { (p - 1e-9).ceil() - 1.0 };
+        let seconds = self.plan[(act.max(0.0) as usize).min(self.plan.len() - 1)].3;
+        // (never past the act's end in one frame: the next act has its own time)
+        let edge = if left > 0.0 { (act + 1.0).min(goal) } else { act.max(goal) };
+        let next = if left > 0.0 { (p + dt / seconds).min(edge) } else { (p - dt / seconds).max(edge) };
+        if let Some(s) = &mut self.scroll {
+            s.set_offset(next * STOP);
+        }
         true
     }
 
-    /// Tells the page which step the paper is in, and ticks as a state goes by.
+    /// Tells the page which act the paper is in and how far through it, and ticks as the paper
+    /// passes a resting point.
     fn announce(&mut self) {
-        let Some(scene) = &self.scene else { return };
-        let steps = scene.crane.steps.len();
-        // the step the arrows asked for, said as they are pressed so the words move with the
-        // paper (the finished crane is one more thing to say, past the last step)
-        let step = (self.goal.round().max(0.0) as usize).min(steps);
-        if self.said == Some(step) {
+        if self.plan.is_empty() {
             return;
         }
-        if self.said.is_some() {
-            self.posted.push("haptic:selection".into());
-        }
-        self.said = Some(step);
-        if step == steps {
-            self.posted.push("step:Orizuru|The paper crane".into());
+        let (p, acts) = (self.place(), self.plan.len());
+        // (an act is entered a little before its start, so words do not flicker at rest)
+        let act = ((p + 0.02).floor().max(0.0) as usize).min(acts);
+        let tenths = (((p - act as f64).clamp(0.0, 1.0)) * 10.0).round() as usize;
+        if self.said == Some((act, tenths)) {
             return;
         }
-        let mut title = scene.crane.steps[step].name.to_string();
-        title[..1].make_ascii_uppercase();
-        self.posted.push(format!("step:{} / {}|{title}", step + 1, steps));
+        if self.said.map(|s| s.0) != Some(act) {
+            if self.said.is_some() {
+                self.posted.push("haptic:selection".into());
+            }
+            let (part, title, how) = if act == acts {
+                ("Orizuru", "The paper crane", "Folded from one square, with no cuts. Drag it round to see it from every side.")
+            } else {
+                words(self.plan[act].2)
+            };
+            self.posted.push(format!("step:{act}|{acts}|{part}|{title}|{how}"));
+        }
+        self.posted.push(format!("part:{tenths}"));
+        self.said = Some((act, tenths));
+    }
+
+    /// Whether a point of the canvas is on the invisible list (the page's lower part).
+    fn on_list(&self, y: f32) -> bool {
+        f64::from(y) >= self.size.1 - self.insets.1
     }
 }
 
@@ -258,9 +339,18 @@ impl Surface for OrigamiCrane {
         let spec = inputs.first().and_then(|v| v.as_str()).unwrap_or("");
         self.lab = !spec.is_empty();
         self.view = if self.lab { parse(spec) } else { View::default() };
+        // the resting point the page's arrows ask for: played to when it changes
         if let Some(Value::Number(goal)) = inputs.get(1) {
-            self.goal = goal.max(0.0);
+            let goal = goal.max(0.0).round();
+            if self.bound != Some(goal) {
+                if self.bound.is_some() || goal != 0.0 {
+                    self.drive = Some(goal);
+                }
+                self.bound = Some(goal);
+            }
         }
+        let inset = |i: usize| match inputs.get(i) { Some(Value::Number(n)) => n.max(0.0), _ => 0.0 };
+        self.insets = (inset(2), inset(3));
         Ok(())
     }
 
@@ -273,7 +363,7 @@ impl Surface for OrigamiCrane {
     }
 
     fn agent(&mut self, _request: &str) -> Option<String> {
-        Some(format!("{{\"at\":{:.3},\"steps\":{}}}", self.view.at, self.scene.as_ref().map_or(0, |s| s.crane.steps.len())))
+        Some(format!("{{\"at\":{:.3},\"place\":{:.3},\"acts\":{},\"steps\":{}}}", self.view.at, self.place(), self.plan.len(), self.scene.as_ref().map_or(0, |s| s.crane.steps.len())))
     }
 
     fn messages(&mut self) -> Vec<String> {
@@ -285,21 +375,88 @@ impl Surface for OrigamiCrane {
             return;
         }
         match *event {
-            InputEvent::Pointer { id, phase, dx, at_ms, .. } => match phase {
-                PointerPhase::Down => {
-                    self.finger = Some(id);
-                    self.touched_ms = at_ms;
+            InputEvent::Pointer { id, phase, x, y, dx, dy, at_ms, .. } => {
+                // the lower part of the page is the list: a drag along it folds the paper
+                let on_list = self.on_list(y);
+                if let Some(s) = &mut self.scroll {
+                    s.input(id, gfx::phase(phase), x, y, at_ms, on_list);
+                    if s.dragging() {
+                        self.drive = None;
+                    }
                 }
-                PointerPhase::Move if self.finger == Some(id) => {
-                    // a drag sideways turns the paper; the arrows fold it
-                    self.orbit += f64::from(dx) * ORBIT;
-                    self.touched_ms = at_ms;
+                match phase {
+                    PointerPhase::Down if !on_list => {
+                        self.fingers.push((id, x, y));
+                        self.spin = (0.0, 0.0);
+                        self.home = false;
+                        self.down = Some((at_ms, x, y, self.fingers.len() == 1));
+                    }
+                    PointerPhase::Move => {
+                        let Some(k) = self.fingers.iter().position(|f| f.0 == id) else { return };
+                        if let Some(d) = &mut self.down {
+                            d.3 &= (x - d.1).hypot(y - d.2) < 8.0;
+                        }
+                        if self.fingers.len() == 1 {
+                            // a drag on the paper turns it: sideways round it, up and down over it
+                            let turn = (f64::from(dx) * ORBIT, f64::from(dy) * TILT);
+                            self.orbit = (self.orbit.0 + turn.0, self.orbit.1 + turn.1);
+                            let dt = ((at_ms - self.moved_ms) / 1000.0).clamp(1.0 / 240.0, 0.1);
+                            self.spin = (0.6 * self.spin.0 + 0.4 * turn.0 / dt, 0.6 * self.spin.1 + 0.4 * turn.1 / dt);
+                        } else if self.fingers.len() == 2 {
+                            // two fingers bring it closer and farther
+                            let other = self.fingers[1 - k];
+                            let (was, is) = ((self.fingers[k].1 - other.1).hypot(self.fingers[k].2 - other.2), (x - other.1).hypot(y - other.2));
+                            if was > 1.0 && is > 1.0 {
+                                self.zoom = (self.zoom * f64::from(is / was)).clamp(ZOOMS.0, ZOOMS.1);
+                            }
+                        }
+                        self.fingers[k] = (id, x, y);
+                        self.moved_ms = at_ms;
+                    }
+                    PointerPhase::Up | PointerPhase::Cancel => {
+                        let Some(k) = self.fingers.iter().position(|f| f.0 == id) else { return };
+                        self.fingers.remove(k);
+                        // a finger that rested before it left lets go of a paper that is still
+                        if at_ms - self.moved_ms > 90.0 || !self.fingers.is_empty() {
+                            self.spin = (0.0, 0.0);
+                        }
+                        if let (PointerPhase::Up, Some((since, x0, y0, true))) = (phase, self.down.take()) {
+                            if at_ms - since < 280.0 {
+                                // a second tap in the same place: the camera goes home
+                                match self.tap {
+                                    Some((then, tx, ty)) if at_ms - then < 340.0 && (x0 - tx).hypot(y0 - ty) < 36.0 => {
+                                        self.tap = None;
+                                        self.home = true;
+                                        self.spin = (0.0, 0.0);
+                                    }
+                                    _ => self.tap = Some((at_ms, x0, y0)),
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
                 }
-                PointerPhase::Up | PointerPhase::Cancel if self.finger == Some(id) => {
-                    self.finger = None;
+            }
+            InputEvent::Wheel { dx, dy, ctrl_key, at_ms, .. } => {
+                if ctrl_key {
+                    // a pinch on a trackpad
+                    self.zoom = (self.zoom * (-f64::from(dy) * 0.01).exp()).clamp(ZOOMS.0, ZOOMS.1);
+                    self.home = false;
+                } else if let Some(s) = &mut self.scroll {
+                    // a wheel folds the paper, and left alone it goes on to the nearest rest
+                    let d = if dx.abs() > dy.abs() { dx } else { dy };
+                    if !s.dragging() {
+                        s.set_offset((s.offset + f64::from(d) * 0.8).clamp(0.0, s.max));
+                        self.drive = None;
+                        self.wheel_ms = Some(at_ms);
+                    }
                 }
-                _ => {}
-            },
+            }
+            InputEvent::Key { ref code, down: true, .. } => {
+                let by = match code.as_str() { "ArrowRight" | "ArrowDown" | "Space" => 1.0, "ArrowLeft" | "ArrowUp" => -1.0, _ => return };
+                let from = self.drive.unwrap_or_else(|| self.place().round());
+                self.drive = Some((from + by).clamp(0.0, self.plan.len() as f64));
+            }
             _ => {}
         }
     }
@@ -311,15 +468,55 @@ impl Surface for OrigamiCrane {
         }
         self.scene.get_or_insert_with(|| Scene::new(BAKE));
         let mut moving = false;
+        self.size = (f64::from(frame.width), f64::from(frame.height));
         if !self.lab {
+            self.ensure();
             let dt = self.stepped_ms.map_or(0.0, |t| ((frame.now_ms - t) / 1000.0).clamp(0.0, 0.05));
             self.stepped_ms = Some(frame.now_ms);
-            // (in steps of at most 1/120 s, so the spring is the same at any frame rate)
-            let pieces = (dt * 120.0).ceil().max(1.0);
-            for _ in 0..pieces as usize {
-                moving = self.advance(dt / pieces);
+            moving = self.scroll.as_mut().is_some_and(|s| s.step(frame.now_ms));
+            let held = self.scroll.as_ref().is_some_and(|s| s.moving());
+            // a wheel left alone for a moment: on to the nearest resting point
+            if let Some(since) = self.wheel_ms {
+                moving = true;
+                if frame.now_ms - since > 160.0 {
+                    self.wheel_ms = None;
+                    self.drive = Some(self.place().round());
+                }
             }
+            if !held {
+                moving |= self.play(dt);
+            }
+            moving |= self.scroll.as_ref().is_some_and(|s| s.moving());
+            self.at = self.at_of(self.place());
             self.announce();
+            // at rest: the page hears where, so its arrows start from there
+            if !moving && self.drive.is_none() {
+                let rest = self.place().round() as usize;
+                if self.told != Some(rest) {
+                    self.told = Some(rest);
+                    self.bound = Some(rest as f64);
+                    self.posted.push(format!("rest:{rest}"));
+                }
+            }
+            // the camera: it coasts after a drag lets go, and a double tap takes it home
+            if self.fingers.is_empty() {
+                if self.home {
+                    let k = (-dt * 7.0).exp();
+                    self.orbit = (self.orbit.0 * k, self.orbit.1 * k);
+                    self.zoom = 1.0 + (self.zoom - 1.0) * k;
+                    self.home = self.orbit.0.abs() + self.orbit.1.abs() + (self.zoom - 1.0).abs() * 100.0 > 0.05;
+                    if !self.home {
+                        (self.orbit, self.zoom) = ((0.0, 0.0), 1.0);
+                    }
+                    moving = true;
+                } else if self.spin.0.abs() + self.spin.1.abs() > 1.0 {
+                    self.orbit = (self.orbit.0 + self.spin.0 * dt, self.orbit.1 + self.spin.1 * dt);
+                    let k = (-dt * COAST).exp();
+                    self.spin = (self.spin.0 * k, self.spin.1 * k);
+                    moving = true;
+                }
+            }
+            self.orbit.1 = self.orbit.1.clamp(PITCHES.0 - PITCH, PITCHES.1 - PITCH);
             if !moving {
                 self.stepped_ms = None;
             }
@@ -328,7 +525,7 @@ impl Surface for OrigamiCrane {
             let age = (frame.now_ms - *self.born_ms.get_or_insert(frame.now_ms)) / ARRIVE_MS;
             let here = if age >= 1.0 { 1.0 } else { 1.0 - (2.0f64).powf(-10.0 * age.max(0.0)) };
             moving |= age < 1.0;
-            self.view = View { at: self.at, yaw: 20.0 + self.orbit - 22.0 * (1.0 - here), pitch: 44.0 + 10.0 * (1.0 - here), zoom: 0.82 + 0.18 * here, lift: 0.9 * (1.0 - here), auto: false, ..View::default() };
+            self.view = View { at: self.at, yaw: 20.0 + self.orbit.0 - 22.0 * (1.0 - here), pitch: PITCH + self.orbit.1 + 10.0 * (1.0 - here), zoom: (0.82 + 0.18 * here) * self.zoom, lift: 0.9 * (1.0 - here), auto: false, ..View::default() };
         }
         let scene = self.scene.as_mut().unwrap();
         let steps = scene.crane.steps.len() as f64;
@@ -344,7 +541,7 @@ impl Surface for OrigamiCrane {
         // wings and the neck show
         let up = stood((view.at - (steps - 1.0)).max(0.0));
         view.yaw += 25.0 * up;
-        view.pitch += 7.0 * up;
+        view.pitch = (view.pitch + 7.0 * up).min(PITCHES.1.max(view.pitch));
         let clock = if view.live > 0 {
             // the paper folds itself, one step after another, then starts again
             let live = self.live.get_or_insert_with(|| Live::new(0.16, Params::default()));
@@ -388,7 +585,9 @@ impl Surface for OrigamiCrane {
         }
         queue.write_buffer(&gpu.mesh, 0, bytes);
         let aspect = size.0 as f32 / size.1 as f32;
-        let (m, eye) = camera(&view, fit.0, fit.1, aspect);
+        // the paper sits in the middle of what the page leaves free
+        let shift = if self.lab || self.size.1 <= 0.0 { 0.0 } else { ((self.insets.1 - self.insets.0) / self.size.1) as f32 };
+        let (m, eye) = camera(&view, fit.0, fit.1, aspect, shift);
         let light = unit3([-0.52, -0.30, 0.80]);
         let (l, span) = sun(light, centre, reach);
         let srgb = gfx::srgb_flag(format);

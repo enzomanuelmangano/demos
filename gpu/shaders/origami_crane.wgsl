@@ -185,6 +185,14 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let line = max(max(lines.x, lines.y), max(lines.z, lines.w));
     let halo = max(max(halos.x, halos.y), max(halos.z, halos.w));
     base = mix(base, base * 1.25 + vec3<f32>(0.05), line * 0.55) * (1.0 - 0.10 * halo * (1.0 - line));
+    // the creases the next fold makes are pencilled on the paper as it waits for it, and go as
+    // the fold makes them (they come in over the end of the fold before)
+    let ahead = i.born - vec4<f32>(1.0) - vec4<f32>(u.shadow.w);
+    let due = select((vec4<f32>(1.0) - made) * (vec4<f32>(1.0) - smoothstep(vec4<f32>(0.0), vec4<f32>(0.3), ahead)), vec4<f32>(0.0), spine);
+    let stroke = max(vec4<f32>(0.011), pixel * 1.2);
+    let marks = due * exp(-i.crease * i.crease / (stroke * stroke));
+    let mark = max(max(marks.x, marks.y), max(marks.z, marks.w));
+    base = mix(base, vec3<f32>(0.13, 0.16, 0.24), mark * select(0.5, 0.42, front));
 
     let ndl = dot(n, l);
     let towards = i.world + n * 0.006;

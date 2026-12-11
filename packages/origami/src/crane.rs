@@ -147,13 +147,18 @@ pub fn crane(shape: Shape) -> Crane {
     }
 
     // narrow the legs: the lower edges of the front, then of the back, to the centre
-    for (group, mountain, name) in [(FRONT, false, "narrow the front"), (BACK, true, "narrow the back")] {
-        for k_pt in [kl, kr] {
+    // (one edge at a time, the left one as the folder sees it first: the back is folded with
+    // the paper turned over, where the sheet's right is on the left)
+    for (group, mountain, sides) in [
+        (FRONT, false, [(kl, "narrow the front, left edge"), (kr, "narrow the front, right edge")]),
+        (BACK, true, [(kr, "narrow the back, left edge"), (kl, "narrow the back, right edge")]),
+    ] {
+        for (k_pt, name) in sides {
             let d = unit(add(unit(sub(k_pt, b)), [0.0, 1.0]));
             let layers = move |f: &Face| f.tags & group != 0;
             s.fold(&Fold { a: b, b: add(b, d), side: k_pt, through: &layers, piece: &all, mountain, tag: 0 });
+            mark(&mut s, &mut steps, name);
         }
-        mark(&mut s, &mut steps, name);
     }
 
     // neck and tail: inside reverse folds about a point of the axis
@@ -189,7 +194,7 @@ pub fn crane(shape: Shape) -> Crane {
     }
     mark(&mut s, &mut steps, "fold the wings down");
     // the book folds, the collapse, and each second half of a symmetric pair are made on the back
-    for i in [4, 5, 6, 7, 8, 10, 12] {
+    for i in [4, 5, 6, 7, 8, 10, 13, 14] {
         steps[i].back = true;
     }
 

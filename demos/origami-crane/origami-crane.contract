@@ -1,11 +1,23 @@
-// Origami Crane: a square of paper folds into the traditional crane (orizuru), step by step.
-// The arrows fold on and back one step at a time; a drag sideways turns the paper. The paper, its folds and its light are drawn in
-// Rust (gpu/src/origami_crane.rs, packages/origami); the page shows which step it is.
-// Haptics: selection as each fold is finished.
-use DemoEnv from "../env.contract"
+// Origami Crane: a square of paper folds into the traditional crane (orizuru), one act at a time.
+// The page says what each act is and how it is done; a bar shows where in the fold the paper is.
+// The lower part of the page is an invisible list: a drag along it folds the paper by hand, and
+// lets go at the nearest resting point. The arrows play one act. A drag on the paper turns it
+// (round it and over it), two fingers bring it closer, a double tap puts the camera back.
+// The paper, its folds and its light are drawn in Rust (gpu/src/origami_crane.rs, packages/origami).
+// Haptics: selection as the paper passes a resting point.
+use DemoEnv, demoButtonRow from "../env.contract"
 
-// One side of a "count|title" caption.
+// One field of the surface's "act|acts|part|title|how" words.
 fn part(caption: string, i: number): string = match caption.split("|").at(i) { case some(v) => v, case none => "" }
+fn num(s: string): number = match parseNumber(s) { case some(n) => n, case none => 0 }
+
+// The acts are 26, in six parts; a part starts at each of these acts, and the bar leaves a space there.
+fn acts(): number = 26
+fn opens(i: number): bool = i == 9 or i == 10 or i == 14 or i == 20 or i == 24
+
+// How tall the page's words are at the top, and its controls at the bottom (the invisible list).
+fn wordsHeight(): number = 132
+fn listHeight(): number = 136
 
 // The arrival: the paper fades up as it comes down onto the table (the canvas moves it), and the
 // caption rises into place a beat later. Both on cubic-bezier(0.19, 1, 0.22, 1): most of the way
@@ -34,50 +46,87 @@ keyframes craneCaption
 component OrigamiCrane
   props
     env: DemoEnv
-  // What the paper says about the fold it is at: "count|title", from the surface.
-  state caption = "1 / 17|Fold corner to corner"
-  // Which way the last arrow went: 1 on, -1 back.
+  // What the paper says about the act it is in: "act|acts|part|title|how", from the surface.
+  state caption = "0|26|Creases|Fold corner to corner|Bring one corner onto the opposite one and press the fold flat."
+  // How far through that act the paper is, in tenths.
+  state tenths = 0
+  // Which way the words last changed: 1 on, -1 back.
   state heading = 1
-  // Which fold the paper is asked to finish: 0 is the flat square, 17 the finished crane.
+  // The resting point the paper is asked to go to: 0 is the flat square, 26 the finished crane.
   state step = 0
+  // Whether the reader has folded anything yet (the hint goes once they have).
+  state begun = false
+  derive act = num(part(caption, 0))
   action back()
     if step > 0
       step = step - 1
-      heading = -1
+      begun = true
   action next()
-    if step < 17
+    if step < acts()
       step = step + 1
-      heading = 1
+      begun = true
   action heard(m: string)
     if m == "haptic:selection"
       haptic("selection")
     if m.startsWith("step:")
+      heading = (num(part(m.slice(5), 0)) >= act ? 1 : -1)
       caption = m.slice(5)
+    if m.startsWith("part:")
+      tenths = num(m.slice(5))
+      if tenths > 0
+        begun = true
+    if m.startsWith("rest:")
+      step = num(m.slice(5))
   view
     column position="absolute" inset=0 background-color="#b8b5ad" testId="origami-crane"
-      canvas surface=origami_crane("", step) message=heard position="absolute" top=0 left=0 width="100%" height="100%"
+      canvas surface=origami_crane("", step, env.safeTop + demoButtonRow() + wordsHeight(), env.safeBottom + listHeight()) message=heard
+        position="absolute" top=0 left=0 width="100%" height="100%"
         touch-action="none" testId="origami-crane-canvas" animation="craneArrive 700ms cubic-bezier(0.19, 1, 0.22, 1) both"
-        aria-label="Drag sideways to turn the paper"
-      row position="absolute" left=20 right=20 bottom=(env.safeBottom + 20) align-items="center" gap=12
+        aria-label="Drag the paper to turn it. Slide along the bottom to fold it."
+      // the words: which part of the fold, the act's name, how it is done
+      column position="absolute" left=24 right=24 top=(env.safeTop + demoButtonRow() + 4) height=wordsHeight()
+        pointer-events="none" testId="origami-crane-caption"
+        animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 250ms both"
+        for c in [caption] key=c
+          column position="absolute" left=0 right=0 top=0 gap=6
+            animation=(heading > 0 ? "craneWordsOn 800ms cubic-bezier(0.19, 1, 0.22, 1) 70ms both" : "craneWordsBack 800ms cubic-bezier(0.19, 1, 0.22, 1) 70ms both")
+            -exact-exit-animation="craneWordsOut 130ms cubic-bezier(0.4, 0, 1, 1) both"
+            row align-items="center" gap=8
+              text part(c, 2).toUpperCase() font-size=11 font-weight=700 line-height="14px" letter-spacing="1.2px"
+                color="rgba(30, 28, 24, 0.62)"
+              if act < acts()
+                text `${act + 1} of ${acts()}` font-size=11 font-weight=500 line-height="14px" letter-spacing="0.4px"
+                  color="rgba(30, 28, 24, 0.4)" font-variant-numeric="tabular-nums"
+            text part(c, 3) font-size=26 font-weight=700 line-height="30px" letter-spacing="-0.5px"
+              color="rgba(30, 28, 24, 0.88)"
+            text part(c, 4) font-size=15 font-weight=400 line-height="21px" letter-spacing="-0.1px"
+              color="rgba(30, 28, 24, 0.6)" line-clamp=3
+      // the controls, over the invisible list: the bar of acts, the arrows, what a drag here does
+      column position="absolute" left=20 right=20 bottom=(env.safeBottom + 16) gap=14 pointer-events="none"
         animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 350ms both"
-        button appearance="none" press=back aria-label="Previous fold" testId="origami-crane-back"
-          width=52 height=52 border-radius=26 background-color="rgba(30, 28, 24, 0.08)"
-          display="flex" align-items="center" justify-content="center"
-          opacity=(step > 0 ? 1 : 0.3) transition="opacity 400ms cubic-bezier(0.19, 1, 0.22, 1)"
-          svg width=18 height=18 viewBox="0 0 512 512" aria-hidden=true
-            path d="M379 432 341 469 128 256 341 43 379 80 204 256Z" fill="rgba(30, 28, 24, 0.75)"
-        column flex=1 height=40 position="relative" testId="origami-crane-caption"
-          for c in [caption] key=c
-            column position="absolute" left=0 right=0 top=0 align-items="center" gap=2
-              animation=(heading > 0 ? "craneWordsOn 800ms cubic-bezier(0.19, 1, 0.22, 1) 70ms both" : "craneWordsBack 800ms cubic-bezier(0.19, 1, 0.22, 1) 70ms both")
-              -exact-exit-animation="craneWordsOut 130ms cubic-bezier(0.4, 0, 1, 1) both"
-              text part(c, 0) font-size=12 font-weight=500 line-height="16px" letter-spacing="0.4px"
-                color="rgba(30, 28, 24, 0.45)" font-variant-numeric="tabular-nums" text-align="center"
-              text part(c, 1) font-size=16 font-weight=600 line-height="20px" letter-spacing="-0.1px"
-                color="rgba(30, 28, 24, 0.82)" text-align="center"
-        button appearance="none" press=next aria-label="Next fold" testId="origami-crane-next"
-          width=52 height=52 border-radius=26 background-color="rgba(30, 28, 24, 0.08)"
-          display="flex" align-items="center" justify-content="center"
-          opacity=(step < 17 ? 1 : 0.3) transition="opacity 400ms cubic-bezier(0.19, 1, 0.22, 1)"
-          svg width=18 height=18 viewBox="0 0 512 512" aria-hidden=true
-            path d="M133 432 171 469 384 256 171 43 133 80 308 256Z" fill="rgba(30, 28, 24, 0.75)"
+        row align-items="center" gap=3 height=5 testId="origami-crane-bar" aria-hidden=true
+          for i in range(acts()) key=i
+            column flex=1 height=5 border-radius=3 overflow="hidden" margin-left=(opens(i) ? 7 : 0)
+              background-color=(i < act ? "rgba(30, 28, 24, 0.62)" : "rgba(30, 28, 24, 0.14)")
+              transition="background-color 300ms linear"
+              if i == act
+                column height="100%" width="100%" background-color="rgba(30, 28, 24, 0.8)"
+                  transform-origin="0% 50%" scale=`${tenths / 10} 1` transition="scale 140ms linear"
+        row align-items="center" gap=12
+          button appearance="none" press=back aria-label="Previous step" testId="origami-crane-back" pointer-events="auto"
+            width=52 height=52 border-radius=26 background-color="rgba(30, 28, 24, 0.08)"
+            display="flex" align-items="center" justify-content="center"
+            opacity=(step > 0 ? 1 : 0.3) transition="opacity 400ms cubic-bezier(0.19, 1, 0.22, 1)"
+            svg width=18 height=18 viewBox="0 0 512 512" aria-hidden=true
+              path d="M379 432 341 469 128 256 341 43 379 80 204 256Z" fill="rgba(30, 28, 24, 0.75)"
+          column flex=1 align-items="center" gap=3
+            text (begun ? "Slide to fold" : "Slide here to fold by hand") font-size=13 font-weight=600 line-height="16px"
+              color="rgba(30, 28, 24, 0.55)" text-align="center"
+            text "Drag the paper to turn it · pinch to zoom" font-size=11 font-weight=400 line-height="14px"
+              color="rgba(30, 28, 24, 0.4)" text-align="center"
+          button appearance="none" press=next aria-label="Next step" testId="origami-crane-next" pointer-events="auto"
+            width=52 height=52 border-radius=26 background-color="rgba(30, 28, 24, 0.82)"
+            display="flex" align-items="center" justify-content="center"
+            opacity=(step < acts() ? 1 : 0.3) transition="opacity 400ms cubic-bezier(0.19, 1, 0.22, 1)"
+            svg width=18 height=18 viewBox="0 0 512 512" aria-hidden=true
+              path d="M133 432 171 469 384 256 171 43 133 80 308 256Z" fill="rgba(255, 252, 245, 0.92)"
