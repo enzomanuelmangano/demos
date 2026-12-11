@@ -47,6 +47,13 @@ keyframes craneGhost
 keyframes craneWordsOut
   to opacity=0 translate="0px -4px"
 
+keyframes craneHintIn
+  from opacity=0 translate="0px 6px"
+  to opacity=1 translate="0px 0px"
+
+keyframes craneHintOut
+  to opacity=0 translate="0px -6px"
+
 keyframes craneCaption
   from opacity=0 translate="0px 12px"
   to opacity=1 translate="0px 0px"
@@ -144,8 +151,14 @@ component OrigamiCrane
                 svg width=17 height=17 viewBox="0 0 512 512" aria-hidden=true
                   path d="M379 432 341 469 128 256 341 43 379 80 204 256Z" fill="#ffffff"
           column flex=1 align-items="center" gap=3
-            text (begun ? "Slide to fold" : "Slide here to fold by hand") font-size=13 font-family="Allo-Bold" line-height="16px"
-              color="rgba(30, 28, 24, 0.55)" text-align="center"
+            // the hint shortens once the reader has folded something: the long one goes up and
+            // out as the short one comes up into its place
+            view position="relative" width="100%" height=16
+              for hint in [begun ? "Slide to fold" : "Slide here to fold by hand"] key=hint
+                text hint position="absolute" left=0 right=0 top=0 font-size=13 font-family="Allo-Bold" line-height="16px"
+                  color="rgba(30, 28, 24, 0.55)" text-align="center"
+                  animation="craneHintIn 420ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both"
+                  -exact-exit-animation="craneHintOut 220ms ease-in both"
             text "Drag the paper to turn it · pinch to zoom" font-size=11 font-family="Allo-Regular" line-height="14px"
               color="rgba(30, 28, 24, 0.4)" text-align="center"
           view width=48 height=48 pointer-events="auto" opacity=(step < acts() ? 1 : 0.35)
