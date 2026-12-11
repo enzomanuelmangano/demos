@@ -224,36 +224,36 @@ fn camera(view: &View, target: [f32; 3], reach: f32, aspect: f32, shift: f32) ->
     (mul(&proj, &look), eye)
 }
 
-/// What the page says about an act: the part of the fold it belongs to, its name, and how it
-/// is done.
+/// What the page tells the reader to do in an act: the part of the fold it belongs to, the
+/// act's name, and the instruction (what the hands do, and what the paper should look like after).
 fn words(act: Act) -> (&'static str, &'static str, &'static str) {
     match act {
-        Act::Turn(4) => ("Creases", "Turn the paper over", "The next two creases are made from the other side, so they bend the other way."),
-        Act::Turn(9) => ("Bird base", "Turn the paper over", "The open point of the square faces you, ready for the first petal fold."),
-        Act::Turn(10) => ("Bird base", "Turn the paper over", "The same fold is waiting on the other side."),
-        Act::Turn(11) => ("Narrowing", "Turn the paper over", "Back to the front, to make the two lower points thinner."),
-        Act::Turn(13) => ("Narrowing", "Turn the paper over", "The same two folds, on the back."),
-        Act::Turn(_) => ("Shaping", "Turn the paper over", "Back to the front. The two thin points become the neck and the tail."),
-        Act::Fold(0) => ("Creases", "Fold corner to corner", "Bring one corner onto the opposite one and press the fold flat."),
-        Act::Fold(1) => ("Creases", "Unfold", "Open the paper again. The crease stays: it will guide the paper later."),
-        Act::Fold(2) => ("Creases", "Fold the other diagonal", "The same fold, between the other two corners."),
-        Act::Fold(3) => ("Creases", "Unfold", "Two creases now cross at the centre of the square."),
-        Act::Fold(4) => ("Creases", "Fold edge to edge", "Fold the paper in half, one side onto the other."),
-        Act::Fold(5) => ("Creases", "Unfold", "Open it once more."),
-        Act::Fold(6) => ("Creases", "Fold the other way", "In half again, across the crease just made."),
-        Act::Fold(7) => ("Creases", "Unfold", "Four creases cross at the centre. Everything after this follows them."),
-        Act::Fold(8) => ("Square base", "Collapse into a square", "Push the centre down and bring the four corners together. The creases do the work: the sheet closes into a small square."),
-        Act::Fold(9) => ("Bird base", "Petal fold the front", "Lift the corner of the top layer all the way up. Its two sides swing in to the middle and lie flat."),
-        Act::Fold(10) => ("Bird base", "Petal fold the back", "Lift, let the sides come in, flatten. This long diamond is the bird base."),
+        Act::Turn(4) => ("Creases", "Turn the paper over", "Flip the sheet so its white side faces up. The next two creases are made from this side."),
+        Act::Turn(9) => ("Bird base", "Turn the square over", "Flip the square to work on its other face."),
+        Act::Turn(10) => ("Bird base", "Turn it over", "Flip the model to repeat the same fold on the back."),
+        Act::Turn(11) => ("Narrowing", "Turn it over", "Flip the model back to its front."),
+        Act::Turn(13) => ("Narrowing", "Turn it over", "Flip the model to narrow the back the same way."),
+        Act::Turn(_) => ("Shaping", "Turn it over", "Flip it back. The two thin points at the bottom become the neck and the tail."),
+        Act::Fold(0) => ("Creases", "Fold corner to corner", "Bring one corner onto the opposite one, folding on the pencilled line. Press the fold flat."),
+        Act::Fold(1) => ("Creases", "Unfold", "Open the sheet flat again. You only needed the crease."),
+        Act::Fold(2) => ("Creases", "Fold the other diagonal", "Now join the other two corners on the pencilled line, and press flat."),
+        Act::Fold(3) => ("Creases", "Unfold", "Open it flat. You should see two creases crossing in the middle."),
+        Act::Fold(4) => ("Creases", "Fold edge to edge", "Fold the sheet in half, one edge onto the opposite edge, and press flat."),
+        Act::Fold(5) => ("Creases", "Unfold", "Open it flat again."),
+        Act::Fold(6) => ("Creases", "Fold in half the other way", "Fold in half once more, this time joining the other two edges."),
+        Act::Fold(7) => ("Creases", "Unfold", "Open it flat. Four creases should now cross in the middle, like a star."),
+        Act::Fold(8) => ("Square base", "Collapse into a square", "Bring three corners down onto the fourth. The creases fold the sides in by themselves, and the sheet closes into a small square."),
+        Act::Fold(9) => ("Bird base", "Petal fold the front", "Lift the open corner of the top layer all the way up, along the pencilled lines. Press its two sides in to the middle until it lies flat."),
+        Act::Fold(10) => ("Bird base", "Petal fold the back", "Do the same here: lift the corner up, let the sides come in, press flat. Both faces are now long diamonds."),
         Act::Fold(11) => ("Narrowing", "Narrow the left side", "Fold the lower left edge of the top layer in to the centre line."),
-        Act::Fold(12) => ("Narrowing", "Narrow the right side", "Then the right edge, to meet it."),
-        Act::Fold(13) => ("Narrowing", "Narrow the left side", "The lower left edge to the centre line, as on the front."),
-        Act::Fold(14) => ("Narrowing", "Narrow the right side", "And the right one. Both lower points are thin now."),
-        Act::Fold(15) => ("Shaping", "Raise the neck", "An inside reverse fold: open one thin point a little and swing it up between the layers."),
-        Act::Fold(16) => ("Shaping", "Raise the tail", "The other point goes up the same way, on the other side."),
-        Act::Fold(17) => ("Shaping", "Fold the head", "Turn the tip of the neck down between its layers. That is the beak."),
-        Act::Stand => ("Crane", "Stand it up", "Pick the model up by its body, neck to one side and tail to the other."),
-        Act::Fold(_) => ("Crane", "Pull the wings down", "Fold both wings down until they are level. The body opens and fills out."),
+        Act::Fold(12) => ("Narrowing", "Narrow the right side", "Fold the lower right edge in to meet it. The bottom is now a thin point."),
+        Act::Fold(13) => ("Narrowing", "Narrow one side", "Fold one lower edge of this face in to the centre line, as you did on the front."),
+        Act::Fold(14) => ("Narrowing", "Narrow the other side", "Fold the other lower edge in to meet it."),
+        Act::Fold(15) => ("Shaping", "Raise the neck", "Open one thin point slightly, swing it up and outward between the layers, then press it flat."),
+        Act::Fold(16) => ("Shaping", "Raise the tail", "Do the same with the other point, on the opposite side."),
+        Act::Fold(17) => ("Shaping", "Fold the head", "Pinch the tip of the neck and push it down between its two layers. That is the beak."),
+        Act::Stand => ("Crane", "Pick it up", "Lift the model and hold it by the base of its body."),
+        Act::Fold(_) => ("Crane", "Pull the wings down", "Pull the two wings gently down and apart until they are level. The body opens and rounds out."),
     }
 }
 
@@ -359,7 +359,7 @@ impl OrigamiCrane {
                 self.posted.push("haptic:selection".into());
             }
             let (part, title, how) = if act == acts {
-                ("Orizuru", "The paper crane", "Folded from one square, with no cuts. Drag it round to see it from every side.")
+                ("Orizuru", "Your paper crane", "Done. Drag it to look from every side, or slide back to redo any step.")
             } else {
                 words(self.plan[act].2)
             };

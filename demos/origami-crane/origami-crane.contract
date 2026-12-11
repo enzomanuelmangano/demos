@@ -16,7 +16,7 @@ fn num(s: string): number = match parseNumber(s) { case some(n) => n, case none 
 fn acts(): number = 26
 
 // How tall the page's words are at the top, and its controls at the bottom (the invisible list).
-fn wordsHeight(): number = 132
+fn wordsHeight(): number = 148
 fn listHeight(): number = 136
 
 // The arrival: the paper fades up as it comes down onto the table (the canvas moves it), and the
@@ -28,13 +28,17 @@ keyframes craneArrive
 
 // A caption change: the new words rise in from the side the paper is going (up for a fold on,
 // down for a fold back), on the same curve, a beat after the old ones have started to leave.
-keyframes craneWordsOn
-  from opacity=0 translate="0px 14px" scale=0.97
-  to opacity=1 translate="0px 0px" scale=1
+// The words are written out as the paper comes to an act, a word at a time: each one sharpens
+// out of a blur as it rises into place (a blurred copy of the word shows first and gives way to
+// the word itself).
+keyframes craneWord
+  0% opacity=0 translate="0px 5px"
+  100% opacity=1 translate="0px 0px"
 
-keyframes craneWordsBack
-  from opacity=0 translate="0px -14px" scale=0.97
-  to opacity=1 translate="0px 0px" scale=1
+keyframes craneGhost
+  0% opacity=0
+  35% opacity=0.8
+  100% opacity=0
 
 keyframes craneWordsOut
   to opacity=0 scale=0.98
@@ -47,7 +51,7 @@ component OrigamiCrane
   props
     env: DemoEnv
   // What the paper says about the act it is in: "act|acts|part|title|how", from the surface.
-  state caption = "0|26|Creases|Fold corner to corner|Bring one corner onto the opposite one and press the fold flat."
+  state caption = "0|26|Creases|Fold corner to corner|Bring one corner onto the opposite one, folding on the pencilled line. Press the fold flat."
   // Which way the words last changed: 1 on, -1 back.
   state heading = 1
   // The resting point the paper is asked to go to: 0 is the flat square, 26 the finished crane.
@@ -84,19 +88,30 @@ component OrigamiCrane
         pointer-events="none" testId="origami-crane-caption"
         animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 250ms both"
         for c in [caption] key=c
-          column position="absolute" left=0 right=0 top=0 gap=6
-            animation=(heading > 0 ? "craneWordsOn 650ms cubic-bezier(0.2, 0.9, 0.2, 1) 60ms both" : "craneWordsBack 650ms cubic-bezier(0.2, 0.9, 0.2, 1) 60ms both")
-            -exact-exit-animation="craneWordsOut 180ms cubic-bezier(0.4, 0, 1, 1) both"
-            row align-items="center" gap=8
+          column position="absolute" left=0 right=0 top=0 gap=6 transform-origin="0% 0%"
+            -exact-exit-animation="craneWordsOut 160ms cubic-bezier(0.4, 0, 1, 1) both"
+            row align-items="center" gap=8 animation="craneWord 500ms cubic-bezier(0.2, 0.8, 0.2, 1) both"
               text part(c, 2).toUpperCase() font-size=11 font-weight=700 line-height="14px" letter-spacing="1.2px"
                 color="rgba(30, 28, 24, 0.62)"
               if act < acts()
                 text `${act + 1} of ${acts()}` font-size=11 font-weight=500 line-height="14px" letter-spacing="0.4px"
                   color="rgba(30, 28, 24, 0.4)" font-variant-numeric="tabular-nums"
-            text part(c, 3) font-size=26 font-weight=700 line-height="30px" letter-spacing="-0.5px"
-              color="rgba(30, 28, 24, 0.88)"
-            text part(c, 4) font-size=15 font-weight=400 line-height="21px" letter-spacing="-0.1px"
-              color="rgba(30, 28, 24, 0.6)" line-clamp=3
+            row flex-wrap="wrap" column-gap=7 aria-label=part(c, 3)
+              for w, i in part(c, 3).split(" ") key=i
+                view position="relative" aria-hidden=true
+                  text w font-size=26 font-weight=700 line-height="30px" letter-spacing="-0.5px" color="rgba(30, 28, 24, 0.88)"
+                    animation=`craneWord 420ms cubic-bezier(0.2, 0.8, 0.2, 1) ${190 + i * 55}ms both`
+                  text w position="absolute" left=0 top=0 filter="blur(5px)"
+                    font-size=26 font-weight=700 line-height="30px" letter-spacing="-0.5px" color="rgba(30, 28, 24, 0.88)"
+                    animation=`craneGhost 620ms ease-out ${60 + i * 55}ms both`
+            row flex-wrap="wrap" column-gap=4 aria-label=part(c, 4)
+              for w, i in part(c, 4).split(" ") key=i
+                view position="relative" aria-hidden=true
+                  text w font-size=15 font-weight=400 line-height="21px" letter-spacing="-0.1px" color="rgba(30, 28, 24, 0.62)"
+                    animation=`craneWord 420ms cubic-bezier(0.2, 0.8, 0.2, 1) ${390 + i * 32}ms both`
+                  text w position="absolute" left=0 top=0 filter="blur(4px)"
+                    font-size=15 font-weight=400 line-height="21px" letter-spacing="-0.1px" color="rgba(30, 28, 24, 0.62)"
+                    animation=`craneGhost 620ms ease-out ${260 + i * 32}ms both`
       // the controls, over the invisible list: the bar of acts, the arrows, what a drag here does
       column position="absolute" left=20 right=20 bottom=(env.safeBottom + 16) pointer-events="none"
         animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 350ms both"
