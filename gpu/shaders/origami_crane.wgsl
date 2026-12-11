@@ -154,14 +154,35 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let pixel = fwidth(i.crease);
     if (u.light.w > 0.5) { return vec4<f32>(i.paper.w, i.paper.z, fract(i.crease.x), 1.0); }
     if (i.paper.w > 0.5) {
-        // the table: matte, lit in a pool around the paper, the rest falling away
+        // the table: a white drawing sheet, ruled in fine ink. The rules run along the paper's
+        // own edges (the square lies on them before the first fold), eight to its side, every
+        // fourth one stronger; a circle passes through its corners and a small cross marks its
+        // centre. They are drawn a pixel wide wherever they are, and thin out with distance.
         let d = length(i.world.xy - u.focus.xy) / max(u.focus.w, 0.1);
-        let pool = exp(-d * d * 0.045);
-        let key = lit(i.world, frag, 1.0) * max(l.z, 0.0);
-        let sky = 0.55 + 0.45 * lit(i.world, frag, 9.0);
-        let grain = 1.0 + 0.03 * (noise(i.world.xy * 90.0) - 0.5);
-        let c = TABLE * grain * (KEY * key * (0.55 + 0.45 * pool) + SKY * sky * (0.8 + 0.2 * pool));
-        return finish(c * 0.36, frag);
+        let q = vec2<f32>(i.world.x + i.world.y, i.world.x - i.world.y) * 0.70710678;
+        let cell = 0.35355339;
+        let px = max(fwidth(q), vec2<f32>(1e-5));
+        let minor = abs(fract(q / cell - 0.5) - 0.5) * cell / px;
+        let major = abs(fract(q / (cell * 4.0) - 0.5) - 0.5) * cell * 4.0 / px;
+        let fine = 1.0 - smoothstep(0.0, 1.1, min(minor.x, minor.y));
+        let bold = 1.0 - smoothstep(0.0, 1.3, min(major.x, major.y));
+        // (rules closer together than a few pixels would shimmer: they fade first)
+        let room = min(cell / px.x, cell / px.y);
+        let near = exp(-d * d * 0.02);
+        let r = length(i.world.xy);
+        let rpx = max(fwidth(r), 1e-5);
+        let ring = 1.0 - smoothstep(0.0, 1.3, abs(r - 2.0) / rpx);
+        let arm = min(abs(q.x), abs(q.y)) / min(px.x, px.y);
+        let cross = (1.0 - smoothstep(0.0, 1.3, arm)) * (1.0 - smoothstep(0.16, 0.18, max(abs(q.x), abs(q.y))));
+        let ink = max(max(fine * 0.085 * smoothstep(5.0, 14.0, room), bold * 0.17 * smoothstep(1.5, 5.0, room)) * near, max(ring * 0.2 * near, cross * 0.3));
+        // lit evenly, like a sheet under a studio light: the paper's shadow is all that shades it
+        let key = lit(i.world, frag, 1.0);
+        let sky = lit(i.world, frag, 9.0);
+        let shade = (0.74 + 0.26 * key) * (0.9 + 0.1 * sky);
+        let sheet = mix(vec3<f32>(0.80, 0.83, 0.90), vec3<f32>(1.0), shade) * 0.88 * shade;
+        let c = mix(sheet, vec3<f32>(0.30, 0.36, 0.50) * shade, ink);
+        // (the curve `finish` puts on the paper's light is undone here: the sheet is a flat white)
+        return finish(-log(vec3<f32>(1.0) - min(c, vec3<f32>(0.97))) / 1.15, frag);
     }
     // the mesh is wound counter-clockwise on the paper's dyed side
     var n = normalize(i.normal);

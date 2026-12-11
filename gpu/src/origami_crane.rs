@@ -675,8 +675,8 @@ impl Surface for OrigamiCrane {
         pass.set_vertex_buffer(0, gpu.mesh.slice(0..bytes.len() as u64));
         pass.draw(0..paper, 0..1);
         drop(pass);
-        // the sky above the table's far edge is the table's own far colour
-        let haze = if srgb > 0.5 { 0.19 } else { 0.47 };
+        // above the table's far edge: the sheet's own white
+        let haze = if srgb > 0.5 { 0.88 } else { 0.945 };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("origami crane"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
