@@ -98,6 +98,13 @@ const COAST: f64 = 4.5;
 /// Seconds a turn of the paper and standing the crane up take when an arrow plays them.
 const TURN_S: f64 = 0.75;
 const STAND_S: f64 = 0.7;
+/// The fold's spring: its rate times an act's seconds (6.6 settles to a hundredth in that time).
+const SPRING: f64 = 6.6;
+/// The camera's answer to the fold: it leans a little the way the paper goes and draws back
+/// while it moves, on a spring of its own that comes to rest just after the paper does.
+const LEAN: f64 = 2.4;
+const DRAW: f64 = 0.03;
+const FOLLOW: (f64, f64) = (11.0, 0.62);
 
 #[derive(Default)]
 struct OrigamiCrane {
@@ -113,6 +120,12 @@ struct OrigamiCrane {
     scroll: Option<UiScroll>,
     /// The resting point an arrow (or a key, or a wheel left alone) plays the fold to.
     drive: Option<f64>,
+    /// The speed the spring carries the fold at, acts a second.
+    pace: f64,
+    /// The place last drawn, and the camera's spring after the fold's speed: where it is and
+    /// how fast it moves.
+    drawn: Option<f64>,
+    sway: (f64, f64),
     /// The resting point last bound by the page, and the one last told to it.
     bound: Option<f64>,
     told: Option<usize>,
@@ -276,28 +289,49 @@ impl OrigamiCrane {
         let Some(last) = self.plan.len().checked_sub(1) else { return 0.0 };
         let i = (p.floor().max(0.0) as usize).min(last);
         let (from, to, ..) = self.plan[i];
-        from + (to - from) * (p - i as f64).clamp(0.0, 1.0)
+        // The sequence eases every act in and out by itself (a smoothstep of the act's own
+        // time). Here that is undone, so the paper goes through an act evenly with the place:
+        // under a finger it follows the finger exactly, and let go, the spring that carries it
+        // on is the only easing there is.
+        let f = (p - i as f64).clamp(0.0, 1.0);
+        let even = 0.5 - ((1.0 - 2.0 * f).asin() / 3.0).sin();
+        from + (to - from) * even
     }
 
-    /// Plays the fold toward the resting point an arrow asked for, each act in its own time
-    /// (an act eases in and out within itself); whether it is still on its way.
+    /// Carries the fold toward the resting point an arrow asked for, on a spring: it leaves at
+    /// once, takes most of the way quickly and settles for a long time, never past the rest
+    /// (paper folded flat cannot go further). The spring is as quick as the act is short, and a
+    /// second press while it moves keeps the speed it has. Whether it is still on its way.
     fn play(&mut self, dt: f64) -> bool {
-        let Some(goal) = self.drive else { return false };
-        let p = self.place();
-        let left = goal - p;
-        if left.abs() < 1e-6 || self.plan.is_empty() {
+        let Some(goal) = self.drive else {
+            self.pace = 0.0;
+            return false;
+        };
+        if self.plan.is_empty() {
             self.drive = None;
             return false;
         }
-        let act = if left > 0.0 { (p + 1e-9).floor() } else { (p - 1e-9).ceil() - 1.0 };
-        let seconds = self.plan[(act.max(0.0) as usize).min(self.plan.len() - 1)].3;
-        // (never past the act's end in one frame: the next act has its own time)
-        let edge = if left > 0.0 { (act + 1.0).min(goal) } else { act.max(goal) };
-        let next = if left > 0.0 { (p + dt / seconds).min(edge) } else { (p - dt / seconds).max(edge) };
-        if let Some(s) = &mut self.scroll {
-            s.set_offset(next * STOP);
+        let mut p = self.place();
+        let steps = (dt * 240.0).ceil().max(1.0);
+        let h = dt / steps;
+        for _ in 0..steps as usize {
+            let left = goal - p;
+            let act = if left > 0.0 { (p + 1e-9).floor() } else { (p - 1e-9).ceil() - 1.0 };
+            let seconds = self.plan[(act.max(0.0) as usize).min(self.plan.len() - 1)].3;
+            // critically damped, settled (to a hundredth) in about the act's own time
+            let w = SPRING / seconds;
+            self.pace += (w * w * left - 2.0 * w * self.pace) * h;
+            // (a run of several acts does not rush: no faster than an act and a half in an act's time)
+            self.pace = self.pace.clamp(-1.5 / seconds, 1.5 / seconds);
+            p += self.pace * h;
         }
-        true
+        if (goal - p).abs() < 4e-4 && self.pace.abs() < 0.02 {
+            (p, self.pace, self.drive) = (goal, 0.0, None);
+        }
+        if let Some(s) = &mut self.scroll {
+            s.set_offset(p * STOP);
+        }
+        self.drive.is_some()
     }
 
     /// Tells the page which act the paper is in and how far through it, and ticks as the paper
@@ -381,7 +415,7 @@ impl Surface for OrigamiCrane {
                 if let Some(s) = &mut self.scroll {
                     s.input(id, gfx::phase(phase), x, y, at_ms, on_list);
                     if s.dragging() {
-                        self.drive = None;
+                        (self.drive, self.pace) = (None, 0.0);
                     }
                 }
                 match phase {
@@ -489,6 +523,21 @@ impl Surface for OrigamiCrane {
             moving |= self.scroll.as_ref().is_some_and(|s| s.moving());
             self.at = self.at_of(self.place());
             self.announce();
+            // the camera feels the fold: a spring, a little underdamped, after the paper's speed
+            let place = self.place();
+            let speed = if dt > 0.0 { ((place - self.drawn.unwrap_or(place)) / dt).clamp(-1.6, 1.6) } else { 0.0 };
+            self.drawn = Some(place);
+            let pieces = (dt * 240.0).ceil().max(1.0);
+            for _ in 0..pieces as usize {
+                let h = dt / pieces;
+                self.sway.1 += (FOLLOW.0 * FOLLOW.0 * (speed - self.sway.0) - 2.0 * FOLLOW.1 * FOLLOW.0 * self.sway.1) * h;
+                self.sway.0 += self.sway.1 * h;
+            }
+            if speed == 0.0 && self.sway.0.abs() < 2e-3 && self.sway.1.abs() < 2e-2 {
+                self.sway = (0.0, 0.0);
+            } else {
+                moving = true;
+            }
             // at rest: the page hears where, so its arrows start from there
             if !moving && self.drive.is_none() {
                 let rest = self.place().round() as usize;
@@ -525,7 +574,7 @@ impl Surface for OrigamiCrane {
             let age = (frame.now_ms - *self.born_ms.get_or_insert(frame.now_ms)) / ARRIVE_MS;
             let here = if age >= 1.0 { 1.0 } else { 1.0 - (2.0f64).powf(-10.0 * age.max(0.0)) };
             moving |= age < 1.0;
-            self.view = View { at: self.at, yaw: 20.0 + self.orbit.0 - 22.0 * (1.0 - here), pitch: PITCH + self.orbit.1 + 10.0 * (1.0 - here), zoom: (0.82 + 0.18 * here) * self.zoom, lift: 0.9 * (1.0 - here), auto: false, ..View::default() };
+            self.view = View { at: self.at, yaw: 20.0 + self.orbit.0 - 22.0 * (1.0 - here) + LEAN * self.sway.0, pitch: PITCH + self.orbit.1 + 10.0 * (1.0 - here), zoom: (0.82 + 0.18 * here) * self.zoom * (1.0 - DRAW * self.sway.0.abs().min(1.5)), lift: 0.9 * (1.0 - here), auto: false, ..View::default() };
         }
         let scene = self.scene.as_mut().unwrap();
         let steps = scene.crane.steps.len() as f64;

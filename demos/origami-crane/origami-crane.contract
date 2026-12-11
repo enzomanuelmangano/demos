@@ -29,15 +29,15 @@ keyframes craneArrive
 // A caption change: the new words rise in from the side the paper is going (up for a fold on,
 // down for a fold back), on the same curve, a beat after the old ones have started to leave.
 keyframes craneWordsOn
-  from opacity=0 translate="0px 10px"
-  to opacity=1 translate="0px 0px"
+  from opacity=0 translate="0px 14px" scale=0.97
+  to opacity=1 translate="0px 0px" scale=1
 
 keyframes craneWordsBack
-  from opacity=0 translate="0px -10px"
-  to opacity=1 translate="0px 0px"
+  from opacity=0 translate="0px -14px" scale=0.97
+  to opacity=1 translate="0px 0px" scale=1
 
 keyframes craneWordsOut
-  to opacity=0 translate="0px -6px"
+  to opacity=0 scale=0.98
 
 keyframes craneCaption
   from opacity=0 translate="0px 12px"
@@ -89,8 +89,8 @@ component OrigamiCrane
         animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 250ms both"
         for c in [caption] key=c
           column position="absolute" left=0 right=0 top=0 gap=6
-            animation=(heading > 0 ? "craneWordsOn 800ms cubic-bezier(0.19, 1, 0.22, 1) 70ms both" : "craneWordsBack 800ms cubic-bezier(0.19, 1, 0.22, 1) 70ms both")
-            -exact-exit-animation="craneWordsOut 130ms cubic-bezier(0.4, 0, 1, 1) both"
+            animation=(heading > 0 ? "craneWordsOn 650ms cubic-bezier(0.2, 0.9, 0.2, 1) 60ms both" : "craneWordsBack 650ms cubic-bezier(0.2, 0.9, 0.2, 1) 60ms both")
+            -exact-exit-animation="craneWordsOut 180ms cubic-bezier(0.4, 0, 1, 1) both"
             row align-items="center" gap=8
               text part(c, 2).toUpperCase() font-size=11 font-weight=700 line-height="14px" letter-spacing="1.2px"
                 color="rgba(30, 28, 24, 0.62)"
