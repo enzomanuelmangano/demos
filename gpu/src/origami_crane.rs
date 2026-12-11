@@ -620,7 +620,9 @@ impl Surface for OrigamiCrane {
                         }
                         if self.fingers.len() == 1 {
                             // a drag on the paper turns it: sideways round it, up and down over it
-                            let turn = (f64::from(dx) * ORBIT, f64::from(dy) * TILT);
+                            // (the paper goes with the finger, as if held: a drag to the right brings
+                            // its near side to the right, so the camera goes round the other way)
+                            let turn = (-f64::from(dx) * ORBIT, f64::from(dy) * TILT);
                             self.orbit = (self.orbit.0 + turn.0, self.orbit.1 + turn.1);
                             let dt = ((at_ms - self.moved_ms) / 1000.0).clamp(1.0 / 240.0, 0.1);
                             self.spin = (0.6 * self.spin.0 + 0.4 * turn.0 / dt, 0.6 * self.spin.1 + 0.4 * turn.1 / dt);
