@@ -99,7 +99,7 @@ const COAST: f64 = 4.5;
 const TURN_S: f64 = 0.75;
 const STAND_S: f64 = 0.7;
 /// How long the page takes to write an act's words out, ms (its longest line, and a margin).
-const WRITE_MS: f64 = 2200.0;
+const WRITE_MS: f64 = 2600.0;
 /// The paginator: a dot's size, the width of the one the paper is at, and the space between two.
 const DOT: f64 = 6.0;
 const DOT_ON: f64 = 16.0;

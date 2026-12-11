@@ -27,22 +27,25 @@ keyframes craneArrive
 
 // A caption change: the new words rise in from the side the paper is going (up for a fold on,
 // down for a fold back), on the same curve, a beat after the old ones have started to leave.
-// The words are written out as the paper comes to an act, a word at a time. Each word comes
-// into focus: a softly blurred copy of it fades in first and gives way to the word itself, so
-// the ink is never doubled (the blur is small, and goes as the word arrives). The blurred
-// copies are there only while the words are being written.
+// The words are streamed in as the paper comes to an act, after transitions.dev's "Streaming
+// text": a word every 60 ms, each resolving over 350 ms on cubic-bezier(0.22, 1, 0.36, 1)
+// through its opacity and a blur of about a pixel. Keyframes cannot animate a blur here, so a
+// word is two copies: one a pixel out of focus that shows for the first part of those 350 ms,
+// and the word itself, which takes over from it. The soft copies are there only while the
+// words stream. The words they replace leave as "Text states swap" has them: up a little, and out.
 keyframes craneWord
   0% opacity=0
-  40% opacity=0
+  22% opacity=0.12
   100% opacity=1
 
 keyframes craneGhost
   0% opacity=0
-  45% opacity=0.85
+  28% opacity=0.5
+  75% opacity=0
   100% opacity=0
 
 keyframes craneWordsOut
-  to opacity=0 scale=0.98
+  to opacity=0 translate="0px -4px"
 
 keyframes craneCaption
   from opacity=0 translate="0px 12px"
@@ -95,8 +98,8 @@ component OrigamiCrane
         animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 250ms both"
         for c in [caption] key=c
           column position="absolute" left=0 right=0 top=0 gap=6 transform-origin="0% 0%"
-            -exact-exit-animation="craneWordsOut 160ms cubic-bezier(0.4, 0, 1, 1) both"
-            row align-items="center" gap=8 animation="craneWord 500ms cubic-bezier(0.2, 0.8, 0.2, 1) both"
+            -exact-exit-animation="craneWordsOut 150ms ease-in-out both"
+            row align-items="center" gap=8 animation="craneWord 350ms cubic-bezier(0.22, 1, 0.36, 1) both"
               text part(c, 2).toUpperCase() font-size=11 font-weight=700 line-height="14px" letter-spacing="1.2px"
                 color="rgba(30, 28, 24, 0.62)"
               if act < acts()
@@ -106,18 +109,18 @@ component OrigamiCrane
               for w, i in part(c, 3).split(" ") key=i
                 view position="relative" aria-hidden=true
                   text w font-size=26 font-weight=700 line-height="30px" letter-spacing="-0.5px" color="rgba(30, 28, 24, 0.88)"
-                    animation=`craneWord 460ms cubic-bezier(0.3, 0, 0.2, 1) ${40 + i * 60}ms both`
+                    animation=`craneWord 350ms cubic-bezier(0.22, 1, 0.36, 1) ${i * 60}ms both`
                   if fresh
-                    text w position="absolute" left=0 top=0 filter="blur(3px)" font-size=26 font-weight=700 line-height="30px" letter-spacing="-0.5px" color="rgba(30, 28, 24, 0.88)"
-                      animation=`craneGhost 460ms cubic-bezier(0.3, 0, 0.2, 1) ${40 + i * 60}ms both`
+                    text w position="absolute" left=0 top=0 filter="blur(1.4px)" font-size=26 font-weight=700 line-height="30px" letter-spacing="-0.5px" color="rgba(30, 28, 24, 0.88)"
+                      animation=`craneGhost 350ms cubic-bezier(0.22, 1, 0.36, 1) ${i * 60}ms both`
             row flex-wrap="wrap" column-gap=4 aria-label=part(c, 4)
               for w, i in part(c, 4).split(" ") key=i
                 view position="relative" aria-hidden=true
                   text w font-size=15 font-weight=400 line-height="21px" letter-spacing="-0.1px" color="rgba(30, 28, 24, 0.62)"
-                    animation=`craneWord 460ms cubic-bezier(0.3, 0, 0.2, 1) ${220 + i * 30}ms both`
+                    animation=`craneWord 350ms cubic-bezier(0.22, 1, 0.36, 1) ${(part(c, 3).split(" ").length + i) * 60}ms both`
                   if fresh
-                    text w position="absolute" left=0 top=0 filter="blur(2.5px)" font-size=15 font-weight=400 line-height="21px" letter-spacing="-0.1px" color="rgba(30, 28, 24, 0.62)"
-                      animation=`craneGhost 460ms cubic-bezier(0.3, 0, 0.2, 1) ${220 + i * 30}ms both`
+                    text w position="absolute" left=0 top=0 filter="blur(1.1px)" font-size=15 font-weight=400 line-height="21px" letter-spacing="-0.1px" color="rgba(30, 28, 24, 0.62)"
+                      animation=`craneGhost 350ms cubic-bezier(0.22, 1, 0.36, 1) ${(part(c, 3).split(" ").length + i) * 60}ms both`
       // the controls, over the invisible list: the bar of acts, the arrows, what a drag here does
       column position="absolute" left=20 right=20 bottom=(env.safeBottom + 16) pointer-events="none"
         animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 350ms both"
