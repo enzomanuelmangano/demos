@@ -224,12 +224,12 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     var n = normalize(i.normal);
     if (!front) { n = -n; }
     let weave = fibres(i.paper.xy);
-    var base = select(vec3<f32>(0.86, 0.85, 0.80), vec3<f32>(0.66, 0.035, 0.03), front);
+    var base = select(vec3<f32>(0.86, 0.85, 0.80), vec3<f32>(0.58, 0.125, 0.095), front);
     // the spine of a fold (the strip joining two faces a layer or more apart) is the paper's
     // cut edge seen from the side: one colour whichever way it faces, so the spines of layers
     // folded on the same line do not flicker white and red against each other
     let spine = i.crease.y > 500.0;
-    if (spine) { base = vec3<f32>(0.50, 0.03, 0.025); }
+    if (spine) { base = vec3<f32>(0.44, 0.09, 0.07); }
     base = base * (1.0 + 0.22 * (weave - 0.5));
     // a crease breaks the fibres: a light, slightly rough line that stays when the paper opens
     // (each crease appears as the step that makes it goes by)
@@ -261,7 +261,7 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let ambient = mix(TABLE * 0.55, SKY, up) * open;
     let h = normalize(l + view);
     let sheen = pow(max(dot(n, h), 0.0), 24.0) * 0.05 * direct;
-    let through = select(vec3<f32>(0.55, 0.08, 0.06), vec3<f32>(0.75, 0.30, 0.24), front);
+    let through = select(vec3<f32>(0.50, 0.13, 0.10), vec3<f32>(0.72, 0.34, 0.28), front);
     let c = base * (KEY * direct + ambient) + through * KEY * glow * 0.30 + KEY * sheen;
     return finish(c * 0.36, frag);
 }
