@@ -1,5 +1,5 @@
 // Origami Crane: a square of paper folds into the traditional crane (orizuru), one act at a time.
-// The page says what each act is and how it is done; a bar shows where in the fold the paper is.
+// The page says what each act is and how it is done; a row of dots shows where in the fold the paper is.
 // The lower part of the page is an invisible list: a drag along it folds the paper by hand, and
 // lets go at the nearest resting point. The arrows play one act. A drag on the paper turns it
 // (round it and over it), two fingers bring it closer, a double tap puts the camera back.
@@ -12,9 +12,8 @@ use DemoEnv, demoButtonRow from "../env.contract"
 fn part(caption: string, i: number): string = match caption.split("|").at(i) { case some(v) => v, case none => "" }
 fn num(s: string): number = match parseNumber(s) { case some(n) => n, case none => 0 }
 
-// The acts are 26, in six parts; a part starts at each of these acts, and the bar leaves a space there.
+// The acts are 26, between 27 resting points; the surface draws a dot for each rest (its paginator).
 fn acts(): number = 26
-fn opens(i: number): bool = i == 9 or i == 10 or i == 14 or i == 20 or i == 24
 
 // How tall the page's words are at the top, and its controls at the bottom (the invisible list).
 fn wordsHeight(): number = 132
@@ -49,8 +48,6 @@ component OrigamiCrane
     env: DemoEnv
   // What the paper says about the act it is in: "act|acts|part|title|how", from the surface.
   state caption = "0|26|Creases|Fold corner to corner|Bring one corner onto the opposite one and press the fold flat."
-  // How far through that act the paper is, in tenths.
-  state tenths = 0
   // Which way the words last changed: 1 on, -1 back.
   state heading = 1
   // The resting point the paper is asked to go to: 0 is the flat square, 26 the finished crane.
@@ -72,15 +69,13 @@ component OrigamiCrane
     if m.startsWith("step:")
       heading = (num(part(m.slice(5), 0)) >= act ? 1 : -1)
       caption = m.slice(5)
-    if m.startsWith("part:")
-      tenths = num(m.slice(5))
-      if tenths > 0
+      if num(part(m.slice(5), 0)) > 0
         begun = true
     if m.startsWith("rest:")
       step = num(m.slice(5))
   view
     column position="absolute" inset=0 background-color="#f1f1f1" testId="origami-crane"
-      canvas surface=origami_crane("", step, env.safeTop + demoButtonRow() + wordsHeight(), env.safeBottom + listHeight()) message=heard
+      canvas surface=origami_crane("", step, env.safeTop + demoButtonRow() + wordsHeight(), env.safeBottom + listHeight(), env.safeBottom + 16 + 52 + 22) message=heard
         position="absolute" top=0 left=0 width="100%" height="100%"
         touch-action="none" testId="origami-crane-canvas" animation="craneArrive 700ms cubic-bezier(0.19, 1, 0.22, 1) both"
         aria-label="Drag the paper to turn it. Slide along the bottom to fold it."
@@ -103,16 +98,8 @@ component OrigamiCrane
             text part(c, 4) font-size=15 font-weight=400 line-height="21px" letter-spacing="-0.1px"
               color="rgba(30, 28, 24, 0.6)" line-clamp=3
       // the controls, over the invisible list: the bar of acts, the arrows, what a drag here does
-      column position="absolute" left=20 right=20 bottom=(env.safeBottom + 16) gap=14 pointer-events="none"
+      column position="absolute" left=20 right=20 bottom=(env.safeBottom + 16) pointer-events="none"
         animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 350ms both"
-        row align-items="center" gap=3 height=5 testId="origami-crane-bar" aria-hidden=true
-          for i in range(acts()) key=i
-            column flex=1 height=5 border-radius=3 overflow="hidden" margin-left=(opens(i) ? 7 : 0)
-              background-color=(i < act ? "rgba(30, 28, 24, 0.62)" : "rgba(30, 28, 24, 0.14)")
-              transition="background-color 300ms linear"
-              if i == act
-                column height="100%" width="100%" background-color="rgba(30, 28, 24, 0.8)"
-                  transform-origin="0% 50%" scale=`${tenths / 10} 1` transition="scale 140ms linear"
         row align-items="center" gap=12
           view width=52 height=52 pointer-events="auto" opacity=(step > 0 ? 1 : 0.35)
             transition="opacity 400ms cubic-bezier(0.19, 1, 0.22, 1)"

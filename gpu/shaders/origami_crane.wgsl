@@ -50,6 +50,8 @@ fn vs(v: In) -> Out {
     let p = vec4<f32>(v.pos, 1.0);
     var o: Out;
     o.clip = vec4<f32>(dot(u.m0, p), dot(u.m1, p), dot(u.m2, p), dot(u.m3, p));
+    // (a mark of the page, drawn over the scene: its place is already on the screen)
+    if (v.paper.w > 1.5) { o.clip = vec4<f32>(v.pos.xy, 0.0, 1.0); }
     o.world = v.pos;
     o.normal = v.normal;
     o.paper = v.paper;
@@ -152,6 +154,18 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let frag = i.clip.xy;
     // how much paper a pixel covers across each crease (taken here, before any branch)
     let pixel = fwidth(i.crease);
+    if (i.paper.w > 1.5) {
+        // a dot of the paginator: a capsule, from its centre in points (paper.xy), its half
+        // size (crease.xy) and its opacity (crease.z)
+        let half = i.crease.xy;
+        let r = min(half.x, half.y);
+        let q = abs(i.paper.xy) - (half - vec2<f32>(r));
+        let sd = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
+        let a = clamp(0.5 - sd * u.canvas.z, 0.0, 1.0) * i.crease.z;
+        var ink = vec3<f32>(0.118, 0.110, 0.094);
+        if (u.canvas.w > 0.5) { ink = pow(ink, vec3<f32>(2.2)); }
+        return vec4<f32>(ink, a);
+    }
     if (u.light.w > 0.5) { return vec4<f32>(i.paper.w, i.paper.z, fract(i.crease.x), 1.0); }
     if (i.paper.w > 0.5) {
         // the table: a white drawing sheet, ruled in fine ink. The rules run along the paper's

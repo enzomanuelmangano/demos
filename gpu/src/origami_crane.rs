@@ -98,6 +98,10 @@ const COAST: f64 = 4.5;
 /// Seconds a turn of the paper and standing the crane up take when an arrow plays them.
 const TURN_S: f64 = 0.75;
 const STAND_S: f64 = 0.7;
+/// The paginator: a dot's size, the width of the one the paper is at, and the space between two.
+const DOT: f64 = 6.0;
+const DOT_ON: f64 = 16.0;
+const DOT_GAP: f64 = 8.0;
 /// The fold's spring: its rate times an act's seconds (6.6 settles to a hundredth in that time).
 const SPRING: f64 = 6.6;
 /// The camera's answer to the fold: it leans a little the way the paper goes and draws back
@@ -134,6 +138,10 @@ struct OrigamiCrane {
     /// the bottom is where the list is.
     size: (f64, f64),
     insets: (f64, f64),
+    /// How far above the canvas's bottom the paginator's row is centred, and how much of the
+    /// arrival is done (the dots come in with the paper).
+    dots_bottom: f64,
+    here: f64,
     /// What dragging the paper has done to the camera: degrees round it and over it, and a zoom.
     orbit: (f64, f64),
     zoom: f64,
@@ -150,8 +158,8 @@ struct OrigamiCrane {
     stepped_ms: Option<f64>,
     /// When the demo first drew.
     born_ms: Option<f64>,
-    /// The act last announced, and how far through it (in tenths).
-    said: Option<(usize, usize)>,
+    /// The act last announced.
+    said: Option<usize>,
     posted: Vec<String>,
     scene: Option<Scene>,
     started: Option<f64>,
@@ -343,11 +351,10 @@ impl OrigamiCrane {
         let (p, acts) = (self.place(), self.plan.len());
         // (an act is entered a little before its start, so words do not flicker at rest)
         let act = ((p + 0.02).floor().max(0.0) as usize).min(acts);
-        let tenths = (((p - act as f64).clamp(0.0, 1.0)) * 10.0).round() as usize;
-        if self.said == Some((act, tenths)) {
+        if self.said == Some(act) {
             return;
         }
-        if self.said.map(|s| s.0) != Some(act) {
+        {
             if self.said.is_some() {
                 self.posted.push("haptic:selection".into());
             }
@@ -358,8 +365,49 @@ impl OrigamiCrane {
             };
             self.posted.push(format!("step:{act}|{acts}|{part}|{title}|{how}"));
         }
-        self.posted.push(format!("part:{tenths}"));
-        self.said = Some((act, tenths));
+        self.said = Some(act);
+    }
+
+    /// The paginator, as the fold's place: one dot for each resting point, six points across,
+    /// eight apart; the one the paper is at is a capsule sixteen wide and dark, and between two
+    /// rests the width and the ink pass from one dot to the next with the place. Only the dots
+    /// near the place show: they shrink and fade away to each side, and the row slides under
+    /// the place, which stays in the middle.
+    fn dots(&mut self, scale: f32) {
+        let (w, h) = self.size;
+        if self.plan.is_empty() || w <= 0.0 || h <= 0.0 {
+            return;
+        }
+        let (p, last) = (self.place(), self.plan.len() as i64);
+        let (lo, hi) = ((p.floor() as i64 - 6).max(0), (p.ceil() as i64 + 6).min(last));
+        // (width, height, opacity) of each, then where each is centred along the row
+        let dots: Vec<(f64, f64, f64)> = (lo..=hi)
+            .map(|i| {
+                let far = (i as f64 - p).abs();
+                let on = (1.0 - far).max(0.0);
+                let shown = (1.0 - (far - 2.6) / 2.0).clamp(0.0, 1.0);
+                let size = 0.4 + 0.6 * shown;
+                ((DOT + (DOT_ON - DOT) * on) * size, DOT * size, (0.26 + 0.74 * on) * shown * self.here)
+            })
+            .collect();
+        let mut x = 0.0;
+        let centres: Vec<f64> = dots.iter().map(|d| { let c = x + d.0 / 2.0; x += d.0 + DOT_GAP; c }).collect();
+        let at = |i: i64| centres[((i - lo).max(0) as usize).min(centres.len() - 1)];
+        let under = at(p.floor() as i64) + (at(p.floor() as i64 + 1) - at(p.floor() as i64)) * (p - p.floor());
+        let y = h - self.dots_bottom;
+        let grid = |v: f64| (v * f64::from(scale)).round() / f64::from(scale);
+        for (&(dw, dh, opacity), &c) in dots.iter().zip(&centres) {
+            if opacity <= 0.003 {
+                continue;
+            }
+            let (cx, cy) = (grid(w / 2.0 + c - under), grid(y));
+            // (a point of room around the capsule, for its soft edge)
+            let (hw, hh) = (dw / 2.0 + 1.0, dh / 2.0 + 1.0);
+            for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                let (px, py) = (cx + sx * hw, cy + sy * hh);
+                self.vertices.extend_from_slice(&[(px / w * 2.0 - 1.0) as f32, (1.0 - py / h * 2.0) as f32, 0.0, 0.0, 0.0, 1.0, (sx * hw) as f32, (sy * hh) as f32, 0.0, 2.0, (dw / 2.0) as f32, (dh / 2.0) as f32, opacity as f32, 0.0, 1e3, 1e3, 1e3, 1e3]);
+            }
+        }
     }
 
     /// Whether a point of the canvas is on the invisible list (the page's lower part).
@@ -385,6 +433,7 @@ impl Surface for OrigamiCrane {
         }
         let inset = |i: usize| match inputs.get(i) { Some(Value::Number(n)) => n.max(0.0), _ => 0.0 };
         self.insets = (inset(2), inset(3));
+        self.dots_bottom = inset(4);
         Ok(())
     }
 
@@ -581,6 +630,7 @@ impl Surface for OrigamiCrane {
             let age = (frame.now_ms - *self.born_ms.get_or_insert(frame.now_ms)) / ARRIVE_MS;
             let here = if age >= 1.0 { 1.0 } else { 1.0 - (2.0f64).powf(-10.0 * age.max(0.0)) };
             moving |= age < 1.0;
+            self.here = here;
             self.view = View { at: self.at, yaw: 20.0 + self.orbit.0 - 22.0 * (1.0 - here) + LEAN * self.sway.0, pitch: PITCH + self.orbit.1 + 10.0 * (1.0 - here), zoom: (0.82 + 0.18 * here) * self.zoom * (1.0 - DRAW * self.sway.0.abs().min(1.5)), lift: 0.9 * (1.0 - here), auto: false, ..View::default() };
         }
         let scene = self.scene.as_mut().unwrap();
@@ -633,6 +683,12 @@ impl Surface for OrigamiCrane {
         for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             self.vertices.extend_from_slice(&[centre[0] + x * far, centre[1] + y * far, under, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1e3, 1e3, 1e3, 1e3, 1e3, 1e3, 1e3, 1e3]);
         }
+        // the paginator, over everything
+        let before = self.vertices.len();
+        if !self.lab {
+            self.dots(frame.scale);
+        }
+        let marks = ((self.vertices.len() - before) / STRIDE) as u32;
         let gpu = self.gpu.as_mut().unwrap();
         let bytes: &[u8] = bytes_of(&self.vertices);
         if gpu.capacity < bytes.len() as u64 {
@@ -693,7 +749,7 @@ impl Surface for OrigamiCrane {
         pass.set_pipeline(&gpu.pipeline);
         pass.set_bind_group(0, &gpu.bind, &[]);
         pass.set_vertex_buffer(0, gpu.mesh.slice(0..bytes.len() as u64));
-        pass.draw(0..paper + 6, 0..1);
+        pass.draw(0..paper + 6 + marks, 0..1);
         drop(pass);
         view.auto || moving || view.live > 0
     }
@@ -803,7 +859,7 @@ fn build(device: &wgpu::Device, format: wgpu::TextureFormat, generation: u32, si
             buffers: &[Some(wgpu::VertexBufferLayout { array_stride: (STRIDE * 4) as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attributes })],
             compilation_options: Default::default(),
         },
-        fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some(entry::FS), targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })], compilation_options: Default::default() }),
+        fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some(entry::FS), targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })], compilation_options: Default::default() }),
         primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
         depth_stencil: Some(wgpu::DepthStencilState { format: DEPTH, depth_write_enabled: Some(true), depth_compare: Some(wgpu::CompareFunction::Less), stencil: Default::default(), bias: Default::default() }),
         multisample: wgpu::MultisampleState { count: SAMPLES, mask: !0, alpha_to_coverage_enabled: false },
