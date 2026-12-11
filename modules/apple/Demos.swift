@@ -26,6 +26,8 @@
 // `page-dots` (PageDots.swift): the home's page dots, following the pager's scroll offset
 //   (the `page-scroller` hatch names the pager's scroll view).
 // `search-reveal` (SearchReveal.swift): the home's pull-to-search, driven by the same pager.
+// `stream-text` (StreamText.swift): a heading and a line that write themselves out, each glyph
+//   coming into focus in turn (origami-crane's instructions).
 // `still-art` (StillArt.swift): a bundled picture predecoded at launch, in the frame its node first shows in.
 import Foundation
 #if os(iOS)
@@ -65,6 +67,7 @@ final class DemosModule: ExactModule {
          "variable-blur": native("variable-blur") { VariableBlur(props: $0, events: $1) },
          "audio-track": native("audio-track") { AudioTrack(props: $0, events: $1) },
          "glass-pane": native("glass-pane") { GlassPane(props: $0, events: $1) },
+         "stream-text": native("stream-text") { StreamText(props: $0, events: $1) },
          "inspiration-sheet": native("inspiration-sheet") { InspirationSheet(props: $0, events: $1) },
          "toggle-sheet": native("toggle-sheet") { ToggleSheet(props: $0, events: $1) },
          "system-alert": native("system-alert") { SystemAlert(props: $0, events: $1) },
