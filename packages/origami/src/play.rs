@@ -21,6 +21,8 @@ pub enum Act {
     Fold(usize),
     /// The finished model is stood up.
     Stand,
+    /// The finished crane is lifted, and beats its wings (not a fold: `Scene::flap` plays it).
+    Fly,
 }
 
 pub fn smooth(t: f64) -> f64 {
@@ -56,6 +58,9 @@ pub struct Scene {
     pub puff: Vec<f32>,
     /// Seconds each step takes to play (`durations`), when the bake carries them.
     pub pace: Vec<f64>,
+    /// How far the wings are from level in the last step, as a share of that step's motion:
+    /// below zero they are raised, above it lowered. The finished crane beats its wings with it.
+    pub flap: f64,
 }
 
 impl Scene {
@@ -131,7 +136,7 @@ impl Scene {
             let rise = ((p[1] - shape.pivot) / (shape.wing - shape.pivot)).clamp(0.0, 1.0) as f32;
             if front { rise } else { -rise }
         }).collect();
-        Scene { crane, model, baked, crease, born, fit: ([0.0; 3], 1.0), puff, pace }
+        Scene { crane, model, baked, crease, born, fit: ([0.0; 3], 1.0), puff, pace, flap: 0.0 }
     }
 
     /// Seconds each step takes to play: a beat, plus time for how far the paper travels and
@@ -222,7 +227,8 @@ impl Scene {
         let last = step + 1 == steps;
         let stand = if last { stood(t) * std::f64::consts::FRAC_PI_2 } else { 0.0 };
         let eased = if last && t <= 0.5 { 0.5 * smooth(((t - STAND) / (0.5 - STAND)).clamp(0.0, 1.0)) } else { t * t * (3.0 - 2.0 * t) };
-        let f = eased * FRAMES as f64;
+        // (the wings' beat moves the wings alone: the body stays as full as it is)
+        let f = if last { (eased + self.flap).clamp(0.0, 1.0) } else { eased } * FRAMES as f64;
         let (i, w) = ((f.floor() as usize).min(FRAMES - 1), (f - f.floor().min((FRAMES - 1) as f64)) as f32);
         let frames = &self.baked[step];
         let mut x: Vec<[f32; 3]> = frames[i].iter().zip(&frames[i + 1]).map(|(a, b)| [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w]).collect();

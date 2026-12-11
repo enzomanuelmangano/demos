@@ -98,6 +98,14 @@ const COAST: f64 = 4.5;
 /// Seconds a turn of the paper and standing the crane up take when an arrow plays them.
 const TURN_S: f64 = 0.75;
 const STAND_S: f64 = 0.7;
+/// The crane's flight: seconds it takes to rise, how high it hovers (model units), seconds a
+/// beat of its wings takes, how far they rise and fall about level (shares of the last fold's
+/// motion: raised is negative), and how much the body rides each beat.
+const FLY_S: f64 = 1.5;
+const HOVER: f64 = 1.15;
+const BEAT_S: f64 = 1.7;
+const BEAT: (f64, f64) = (-0.14, 0.075);
+const RIDE: f64 = 0.07;
 /// How long the page takes to write an act's words out, ms (its longest line, and a margin).
 const WRITE_MS: f64 = 2600.0;
 /// The paginator: a dot's size, the width of the one the paper is at, and the space between two.
@@ -150,6 +158,12 @@ struct OrigamiCrane {
     zoom: f64,
     /// Degrees a second the camera still turns at, after a finger let go.
     spin: (f64, f64),
+    /// How far the finished crane has risen off the table (0 on it, 1 hovering), and how many
+    /// beats its wings have made.
+    fly: f64,
+    beat: f64,
+    /// How high above the table the paper is drawn, model units.
+    aloft: f64,
     /// The camera goes back to where it started (a double tap).
     home: bool,
     /// Fingers on the paper: id, where, when it last moved.
@@ -259,6 +273,7 @@ fn words(act: Act) -> (&'static str, &'static str, &'static str) {
         Act::Fold(16) => ("Shaping", "Raise the tail", "Do the same with the other point, on the opposite side."),
         Act::Fold(17) => ("Shaping", "Fold the head", "Pinch the tip of the neck and push it down between its two layers. That is the beak."),
         Act::Stand => ("Crane", "Pick it up", "Lift the model and hold it by the base of its body."),
+        Act::Fly => ("Crane", "Let it fly", "Hold it under the wings and pull the tail gently: the wings beat. Now you can look at it from below, too."),
         Act::Fold(_) => ("Crane", "Pull the wings down", "Pull the two wings gently down and apart until they are level. The body opens and rounds out."),
     }
 }
@@ -276,11 +291,16 @@ impl OrigamiCrane {
                     let seconds = match act {
                         Act::Turn(_) => TURN_S,
                         Act::Stand => STAND_S,
+                        Act::Fly => FLY_S,
                         Act::Fold(step) => pace.get(step).copied().unwrap_or(1.2) * if step + 1 == pace.len() { 0.75 } else { 1.0 },
                     };
                     (from, to, act, seconds)
                 })
                 .collect();
+            // one act more, past the last fold: the finished crane leaves the table
+            if let Some(&(_, end, ..)) = self.plan.last() {
+                self.plan.push((end, end, Act::Fly, FLY_S));
+            }
             self.zoom = 1.0;
         }
         let (max, port) = (self.plan.len() as f64 * STOP, self.size.0.max(1.0));
@@ -653,7 +673,18 @@ impl Surface for OrigamiCrane {
                     moving = true;
                 }
             }
-            self.orbit.1 = self.orbit.1.clamp(PITCHES.0 - PITCH, PITCHES.1 - PITCH);
+            // how far the crane has left the table, and where its wings are in their beat
+            let acts = self.plan.len() as f64;
+            let off = (self.place() - (acts - 1.0)).clamp(0.0, 1.0);
+            self.fly = off * off * (3.0 - 2.0 * off);
+            if self.fly > 0.0 {
+                self.beat += dt / BEAT_S;
+                moving = true;
+            } else {
+                self.beat = 0.0;
+            }
+            // (in the air it can be seen from under: the camera may come down past level)
+            self.orbit.1 = self.orbit.1.clamp(PITCHES.0 - 16.0 * self.fly - PITCH, PITCHES.1 - PITCH);
             if !moving {
                 self.stepped_ms = None;
             }
@@ -705,7 +736,14 @@ impl Surface for OrigamiCrane {
             view.zoom *= 0.6;
             1e3
         } else {
-            scene.vertices(view.at, view.gap, view.lift as f32, &mut self.vertices)
+            // the flight: the wings rise slowly and come down a little faster, and the body
+            // rides each beat, highest just after the wings have come down
+            let turn = self.beat * std::f64::consts::TAU;
+            let stroke = (turn + 0.35 * turn.sin()).sin();
+            scene.flap = self.fly * if stroke < 0.0 { -stroke * BEAT.0 } else { stroke * BEAT.1 };
+            let lift = view.lift + self.fly * (HOVER + RIDE * (turn - 1.1).sin());
+            self.aloft = lift;
+            scene.vertices(view.at, view.gap, lift as f32, &mut self.vertices)
         };
         let fit = scene.fit;
         let paper = (self.vertices.len() / STRIDE) as u32;
@@ -733,7 +771,8 @@ impl Surface for OrigamiCrane {
         let shift = if self.lab || self.size.1 <= 0.0 { 0.0 } else { ((self.insets.1 - self.insets.0) / self.size.1) as f32 };
         let (m, eye) = camera(&view, fit.0, fit.1, aspect, shift);
         let light = unit3([-0.52, -0.30, 0.80]);
-        let (l, span) = sun(light, centre, reach);
+        // (paper in the air throws its shadow further along the light: the light's view reaches the table)
+        let (l, span) = sun(light, centre, reach, (self.aloft.max(0.0) as f32) / light[2]);
         let srgb = gfx::srgb_flag(format);
         let u = Uniforms {
             m0: m[0],
@@ -794,7 +833,7 @@ fn unit3(v: [f32; 3]) -> [f32; 3] {
 
 /// The light's orthographic view of the paper (three rows: clip x, clip y, depth 0..1), and
 /// the world width and depth it spans.
-fn sun(light: [f32; 3], centre: [f32; 3], reach: f32) -> ([[f32; 4]; 3], [f32; 2]) {
+fn sun(light: [f32; 3], centre: [f32; 3], reach: f32, below: f32) -> ([[f32; 4]; 3], [f32; 2]) {
     let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let r = unit3(cross([0.0, 0.0, 1.0], light));
@@ -803,7 +842,7 @@ fn sun(light: [f32; 3], centre: [f32; 3], reach: f32) -> ([[f32; 4]; 3], [f32; 2
     // centre on the texel grid, or the texels slide over the paper every frame and the edges
     // of its layers shimmer
     let reach = 2f32.powf((reach.max(1e-3).log2() * 4.0).ceil() / 4.0);
-    let (half, deep) = (reach * 1.08, reach * 1.6);
+    let (half, deep) = (reach * 1.08, reach * 1.6 + below);
     let texel = 2.0 * half / SHADOW as f32;
     let snap = |axis: [f32; 3]| {
         let at = dot(axis, centre);

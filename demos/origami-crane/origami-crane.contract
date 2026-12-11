@@ -11,8 +11,8 @@ use DemoEnv, demoButtonRow from "../env.contract"
 fn part(caption: string, i: number): string = match caption.split("|").at(i) { case some(v) => v, case none => "" }
 fn num(s: string): number = match parseNumber(s) { case some(n) => n, case none => 0 }
 
-// The acts are 26, between 27 resting points; the surface draws a dot for each rest (its paginator).
-fn acts(): number = 26
+// The acts are 27 (26 of folding and the flight), between 28 resting points; the surface draws a dot for each rest (its paginator).
+fn acts(): number = 27
 
 // How tall the page's words are at the top, and its controls at the bottom (the invisible list).
 fn wordsHeight(): number = 148
@@ -62,7 +62,7 @@ component OrigamiCrane
   props
     env: DemoEnv
   // What the paper says about the act it is in: "act|acts|part|title|how", from the surface.
-  state caption = "0|26|Creases|Fold corner to corner|Bring one corner onto the opposite one, folding on the pencilled line. Press the fold flat."
+  state caption = "0|27|Creases|Fold corner to corner|Bring one corner onto the opposite one, folding on the pencilled line. Press the fold flat."
   // Which way the words last changed: 1 on, -1 back.
   state heading = 1
   // The resting point the paper is asked to go to: 0 is the flat square, 26 the finished crane.
