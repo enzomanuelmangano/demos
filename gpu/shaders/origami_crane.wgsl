@@ -196,23 +196,27 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
         let px = max(fwidth(q), vec2<f32>(1e-5));
         let minor = abs(fract(q / cell - 0.5) - 0.5) * cell / px;
         let major = abs(fract(q / (cell * 4.0) - 0.5) - 0.5) * cell * 4.0 / px;
-        let fine = 1.0 - smoothstep(0.0, 1.1, min(minor.x, minor.y));
-        let bold = 1.0 - smoothstep(0.0, 1.3, min(major.x, major.y));
+        let fine = 1.0 - smoothstep(0.3, 1.5, min(minor.x, minor.y));
+        let bold = 1.0 - smoothstep(0.6, 2.0, min(major.x, major.y));
         // (rules closer together than a few pixels would shimmer: they fade first)
         let room = min(cell / px.x, cell / px.y);
-        let near = exp(-d * d * 0.02);
+        let near = exp(-d * d * 0.012);
         let r = length(i.world.xy);
         let rpx = max(fwidth(r), 1e-5);
-        let ring = 1.0 - smoothstep(0.0, 1.3, abs(r - 2.0) / rpx);
+        let ring = 1.0 - smoothstep(0.6, 2.0, abs(r - 2.0) / rpx);
         let arm = min(abs(q.x), abs(q.y)) / min(px.x, px.y);
         let cross = (1.0 - smoothstep(0.0, 1.3, arm)) * (1.0 - smoothstep(0.16, 0.18, max(abs(q.x), abs(q.y))));
-        let ink = max(max(fine * 0.17 * smoothstep(5.0, 14.0, room), bold * 0.32 * smoothstep(1.5, 5.0, room)) * near, max(ring * 0.36 * near, cross * 0.45));
+        let drawn = max(max(fine * 0.34 * smoothstep(5.0, 14.0, room), bold * 0.6 * smoothstep(1.5, 5.0, room)) * near, max(ring * 0.6 * near, cross * 0.7));
+        // (the rules stand back where the page writes: under its words at the top and its
+        // controls at the bottom)
+        let down = frag.y / u.canvas.y;
+        let ink = drawn * smoothstep(0.17, 0.36, down) * (1.0 - smoothstep(0.80, 0.90, down));
         // lit evenly, like a sheet under a studio light: the paper's shadow is all that shades it
         let key = lit(i.world, frag, 1.0);
         let sky = wide(i.world, frag, 9.0);
         let shade = (0.74 + 0.26 * key) * (0.9 + 0.1 * sky);
         let sheet = mix(vec3<f32>(0.80, 0.83, 0.90), vec3<f32>(1.0), shade) * 0.88 * shade;
-        let c = mix(sheet, vec3<f32>(0.30, 0.36, 0.50) * shade, ink);
+        let c = mix(sheet, vec3<f32>(0.10, 0.12, 0.18) * shade, ink);
         // (the curve `finish` puts on the paper's light is undone here: the sheet is a flat white)
         return finish(-log(vec3<f32>(1.0) - min(c, vec3<f32>(0.97))) / 1.15, frag);
     }
