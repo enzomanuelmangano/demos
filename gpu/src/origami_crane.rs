@@ -132,8 +132,9 @@ struct OrigamiCrane {
     /// how fast it moves.
     drawn: Option<f64>,
     sway: (f64, f64),
-    /// The resting point last bound by the page, and the one last told to it.
-    bound: Option<f64>,
+    /// How many times the page's arrows had been pressed when last bound (next, back), and the
+    /// resting point last told to the page.
+    pressed: Option<(f64, f64)>,
     told: Option<usize>,
     wheel_ms: Option<f64>,
     /// Canvas size in points, and how much of it the page covers at the top and at the bottom:
@@ -288,7 +289,7 @@ impl OrigamiCrane {
                 s.max = max;
                 s.port = port;
             }
-            None => self.scroll = Some(UiScroll::new(self.bound.unwrap_or(0.0).clamp(0.0, self.plan.len() as f64) * STOP, max, port, FAST, Snap::IntervalCurrent(STOP))),
+            None => self.scroll = Some(UiScroll::new(0.0, max, port, FAST, Snap::IntervalCurrent(STOP))),
         }
     }
 
@@ -334,8 +335,11 @@ impl OrigamiCrane {
             // critically damped, settled (to a hundredth) in about the act's own time
             let w = SPRING / seconds;
             self.pace += (w * w * left - 2.0 * w * self.pace) * h;
-            // (a run of several acts does not rush: no faster than an act and a half in an act's time)
-            self.pace = self.pace.clamp(-1.5 / seconds, 1.5 / seconds);
+            // (one act does not rush: no faster than an act and a half in its own time. With
+            // more acts still to go, because the arrow was pressed again and again, it makes up
+            // the ground: almost as much faster again for each one it is behind)
+            let top = 1.5 / seconds * (1.0 + 0.9 * (left.abs() - 1.0).max(0.0));
+            self.pace = self.pace.clamp(-top, top);
             p += self.pace * h;
         }
         if (goal - p).abs() < 4e-4 && self.pace.abs() < 0.02 {
@@ -355,7 +359,14 @@ impl OrigamiCrane {
         }
         let (p, acts) = (self.place(), self.plan.len());
         // (an act is entered a little before its start, so words do not flicker at rest)
-        let act = ((p + 0.02).floor().max(0.0) as usize).min(acts);
+        let here = ((p + 0.02).floor().max(0.0) as usize).min(acts);
+        // An arrow pressed several times is going several acts on: the words are those of the
+        // last act of the run from the first press, and do not start over at each act passed.
+        let act = match self.drive {
+            Some(goal) if goal > p + 1.0 => (goal as usize).saturating_sub(1).min(acts),
+            Some(goal) if goal < p - 1.0 => (goal as usize).min(acts),
+            _ => here,
+        };
         if self.said == Some(act) {
             return;
         }
@@ -428,19 +439,22 @@ impl Surface for OrigamiCrane {
         let spec = inputs.first().and_then(|v| v.as_str()).unwrap_or("");
         self.lab = !spec.is_empty();
         self.view = if self.lab { parse(spec) } else { View::default() };
-        // the resting point the page's arrows ask for: played to when it changes
-        if let Some(Value::Number(goal)) = inputs.get(1) {
-            let goal = goal.max(0.0).round();
-            if self.bound != Some(goal) {
-                if self.bound.is_some() || goal != 0.0 {
-                    self.drive = Some(goal);
-                }
-                self.bound = Some(goal);
+        let inset = |i: usize| match inputs.get(i) { Some(Value::Number(n)) => n.max(0.0), _ => 0.0 };
+        // The page's arrows: how many times each has been pressed. A press moves the resting
+        // point the paper is played to by one, from wherever that point is now. The page only
+        // counts presses and never says where to go, so however fast they come, and whatever
+        // the list is doing, none is lost and none is answered late.
+        let pressed = (inset(1), inset(2));
+        if let Some(seen) = self.pressed {
+            let by = (pressed.0 - seen.0) - (pressed.1 - seen.1);
+            if by != 0.0 {
+                let from = self.drive.unwrap_or_else(|| self.place().round());
+                self.drive = Some((from + by).clamp(0.0, self.plan.len().max(1) as f64));
             }
         }
-        let inset = |i: usize| match inputs.get(i) { Some(Value::Number(n)) => n.max(0.0), _ => 0.0 };
-        self.insets = (inset(2), inset(3));
-        self.dots_bottom = inset(4);
+        self.pressed = Some(pressed);
+        self.insets = (inset(3), inset(4));
+        self.dots_bottom = inset(5);
         Ok(())
     }
 
@@ -611,14 +625,12 @@ impl Surface for OrigamiCrane {
             } else {
                 moving = true;
             }
-            // at rest: the page hears where, so its arrows start from there
-            if !moving && self.drive.is_none() {
-                let rest = self.place().round() as usize;
-                if self.told != Some(rest) {
-                    self.told = Some(rest);
-                    self.bound = Some(rest as f64);
-                    self.posted.push(format!("rest:{rest}"));
-                }
+            // the page hears which resting point the paper is at or on its way to (it dims an
+            // arrow that has nowhere left to go)
+            let rest = self.drive.unwrap_or_else(|| self.place().round()).max(0.0) as usize;
+            if self.told != Some(rest) {
+                self.told = Some(rest);
+                self.posted.push(format!("rest:{rest}"));
             }
             // the camera: it coasts after a drag lets go, and a double tap takes it home
             if self.fingers.is_empty() {

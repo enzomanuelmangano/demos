@@ -45,8 +45,8 @@ private final class StreamModel: ObservableObject {
 }
 
 /// Seconds between one glyph starting and the next, and the seconds a glyph takes to arrive.
-private let streamGap = 0.014
-private let streamTake = 0.55
+private let streamGap = 0.018
+private let streamTake = 0.5
 
 /// Draws a text's glyphs as far as `elapsed` seconds have brought them: glyph n starts at
 /// `after + n * streamGap` and takes `streamTake` to come into focus.
@@ -78,7 +78,10 @@ private struct StreamRenderer: TextRenderer {
                     let arrived = 1 - pow(1 - t, 3)
                     var copy = context
                     copy.opacity = min(1, arrived * 1.15)
-                    copy.addFilter(.blur(radius: 7 * (1 - arrived)))
+                    // (the blur is the costly part, and under a point of it nothing shows: only
+                    // the few glyphs at the front of the wave are filtered)
+                    let blur = 7 * (1 - arrived)
+                    if blur > 1 { copy.addFilter(.blur(radius: blur)) }
                     copy.translateBy(x: 0, y: 5 * (1 - arrived))
                     copy.draw(glyph, options: .disablesSubpixelQuantization)
                 }

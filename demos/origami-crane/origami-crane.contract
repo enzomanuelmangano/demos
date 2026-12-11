@@ -65,14 +65,16 @@ component OrigamiCrane
   // Whether the words are being written out now (their blurred copies are drawn only then).
   state fresh = true
   derive act = num(part(caption, 0))
+  // How many times each arrow has been pressed: all the page tells the paper (the surface keeps
+  // the place, and says back which resting point it is going to, in `step`).
+  state nexts = 0
+  state backs = 0
   action back()
-    if step > 0
-      step = step - 1
-      begun = true
+    backs = backs + 1
+    begun = true
   action next()
-    if step < acts()
-      step = step + 1
-      begun = true
+    nexts = nexts + 1
+    begun = true
   action heard(m: string)
     if m == "haptic:selection"
       haptic("selection")
@@ -88,7 +90,7 @@ component OrigamiCrane
       step = num(m.slice(5))
   view
     column position="absolute" inset=0 background-color="#f1f1f1" testId="origami-crane"
-      canvas surface=origami_crane("", step, env.safeTop + demoButtonRow() + wordsHeight(), env.safeBottom + listHeight(), env.safeBottom + 16 + 48 + 24) message=heard
+      canvas surface=origami_crane("", nexts, backs, env.safeTop + demoButtonRow() + wordsHeight(), env.safeBottom + listHeight(), env.safeBottom + 16 + 48 + 24) message=heard
         position="absolute" top=0 left=0 width="100%" height="100%"
         touch-action="none" testId="origami-crane-canvas" animation="craneArrive 700ms cubic-bezier(0.19, 1, 0.22, 1) both"
         aria-label="Drag the paper to turn it. Slide along the bottom to fold it."
