@@ -98,6 +98,8 @@ const COAST: f64 = 4.5;
 /// Seconds a turn of the paper and standing the crane up take when an arrow plays them.
 const TURN_S: f64 = 0.75;
 const STAND_S: f64 = 0.7;
+/// How long the page takes to write an act's words out, ms (its longest line, and a margin).
+const WRITE_MS: f64 = 2200.0;
 /// The paginator: a dot's size, the width of the one the paper is at, and the space between two.
 const DOT: f64 = 6.0;
 const DOT_ON: f64 = 16.0;
@@ -161,6 +163,9 @@ struct OrigamiCrane {
     /// The act last announced.
     said: Option<usize>,
     posted: Vec<String>,
+    /// The page is writing an act's words out, since when.
+    writing: bool,
+    written_ms: Option<f64>,
     scene: Option<Scene>,
     started: Option<f64>,
     vertices: Vec<f32>,
@@ -364,6 +369,8 @@ impl OrigamiCrane {
                 words(self.plan[act].2)
             };
             self.posted.push(format!("step:{act}|{acts}|{part}|{title}|{how}"));
+            self.writing = true;
+            self.written_ms = None;
         }
         self.said = Some(act);
     }
@@ -579,6 +586,16 @@ impl Surface for OrigamiCrane {
             moving |= self.scroll.as_ref().is_some_and(|s| s.moving());
             self.at = self.at_of(self.place());
             self.announce();
+            // the page writes an act's words out over a moment, then is told it may put the
+            // pen down (it drops what it only needed while writing)
+            if self.writing {
+                let since = *self.written_ms.get_or_insert(frame.now_ms);
+                moving = true;
+                if frame.now_ms - since > WRITE_MS {
+                    self.writing = false;
+                    self.posted.push("written".into());
+                }
+            }
             // the camera feels the fold: a spring, a little underdamped, after the paper's speed
             let place = self.place();
             let speed = if dt > 0.0 { ((place - self.drawn.unwrap_or(place)) / dt).clamp(-1.6, 1.6) } else { 0.0 };

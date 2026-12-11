@@ -5,7 +5,6 @@
 // (round it and over it), two fingers bring it closer, a double tap puts the camera back.
 // The paper, its folds and its light are drawn in Rust (gpu/src/origami_crane.rs, packages/origami).
 // Haptics: selection as the paper passes a resting point.
-use PressableScale from "pressto"
 use DemoEnv, demoButtonRow from "../env.contract"
 
 // One field of the surface's "act|acts|part|title|how" words.
@@ -28,16 +27,18 @@ keyframes craneArrive
 
 // A caption change: the new words rise in from the side the paper is going (up for a fold on,
 // down for a fold back), on the same curve, a beat after the old ones have started to leave.
-// The words are written out as the paper comes to an act, a word at a time: each one sharpens
-// out of a blur as it rises into place (a blurred copy of the word shows first and gives way to
-// the word itself).
+// The words are written out as the paper comes to an act, a word at a time. Each word comes
+// into focus: a softly blurred copy of it fades in first and gives way to the word itself, so
+// the ink is never doubled (the blur is small, and goes as the word arrives). The blurred
+// copies are there only while the words are being written.
 keyframes craneWord
-  0% opacity=0 translate="0px 5px"
-  100% opacity=1 translate="0px 0px"
+  0% opacity=0
+  40% opacity=0
+  100% opacity=1
 
 keyframes craneGhost
   0% opacity=0
-  35% opacity=0.8
+  45% opacity=0.85
   100% opacity=0
 
 keyframes craneWordsOut
@@ -58,6 +59,8 @@ component OrigamiCrane
   state step = 0
   // Whether the reader has folded anything yet (the hint goes once they have).
   state begun = false
+  // Whether the words are being written out now (their blurred copies are drawn only then).
+  state fresh = true
   derive act = num(part(caption, 0))
   action back()
     if step > 0
@@ -73,8 +76,11 @@ component OrigamiCrane
     if m.startsWith("step:")
       heading = (num(part(m.slice(5), 0)) >= act ? 1 : -1)
       caption = m.slice(5)
+      fresh = true
       if num(part(m.slice(5), 0)) > 0
         begun = true
+    if m == "written"
+      fresh = false
     if m.startsWith("rest:")
       step = num(m.slice(5))
   view
@@ -100,31 +106,27 @@ component OrigamiCrane
               for w, i in part(c, 3).split(" ") key=i
                 view position="relative" aria-hidden=true
                   text w font-size=26 font-weight=700 line-height="30px" letter-spacing="-0.5px" color="rgba(30, 28, 24, 0.88)"
-                    animation=`craneWord 420ms cubic-bezier(0.2, 0.8, 0.2, 1) ${190 + i * 55}ms both`
-                  text w position="absolute" left=0 top=0 filter="blur(5px)"
-                    font-size=26 font-weight=700 line-height="30px" letter-spacing="-0.5px" color="rgba(30, 28, 24, 0.88)"
-                    animation=`craneGhost 620ms ease-out ${60 + i * 55}ms both`
+                    animation=`craneWord 460ms cubic-bezier(0.3, 0, 0.2, 1) ${40 + i * 60}ms both`
+                  if fresh
+                    text w position="absolute" left=0 top=0 filter="blur(3px)" font-size=26 font-weight=700 line-height="30px" letter-spacing="-0.5px" color="rgba(30, 28, 24, 0.88)"
+                      animation=`craneGhost 460ms cubic-bezier(0.3, 0, 0.2, 1) ${40 + i * 60}ms both`
             row flex-wrap="wrap" column-gap=4 aria-label=part(c, 4)
               for w, i in part(c, 4).split(" ") key=i
                 view position="relative" aria-hidden=true
                   text w font-size=15 font-weight=400 line-height="21px" letter-spacing="-0.1px" color="rgba(30, 28, 24, 0.62)"
-                    animation=`craneWord 420ms cubic-bezier(0.2, 0.8, 0.2, 1) ${390 + i * 32}ms both`
-                  text w position="absolute" left=0 top=0 filter="blur(4px)"
-                    font-size=15 font-weight=400 line-height="21px" letter-spacing="-0.1px" color="rgba(30, 28, 24, 0.62)"
-                    animation=`craneGhost 620ms ease-out ${260 + i * 32}ms both`
+                    animation=`craneWord 460ms cubic-bezier(0.3, 0, 0.2, 1) ${220 + i * 30}ms both`
+                  if fresh
+                    text w position="absolute" left=0 top=0 filter="blur(2.5px)" font-size=15 font-weight=400 line-height="21px" letter-spacing="-0.1px" color="rgba(30, 28, 24, 0.62)"
+                      animation=`craneGhost 460ms cubic-bezier(0.3, 0, 0.2, 1) ${220 + i * 30}ms both`
       // the controls, over the invisible list: the bar of acts, the arrows, what a drag here does
       column position="absolute" left=20 right=20 bottom=(env.safeBottom + 16) pointer-events="none"
         animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 350ms both"
         row align-items="center" gap=12
           view width=52 height=52 pointer-events="auto" opacity=(step > 0 ? 1 : 0.35)
             transition="opacity 400ms cubic-bezier(0.19, 1, 0.22, 1)"
-            PressableScale(press=back)
-              column width=52 height=52 border-radius=26 background-color=(env.web ? "rgba(30, 28, 24, 0.08)" : "transparent")
-                align-items="center" justify-content="center" aria-label="Previous step" testId="origami-crane-back"
-                glass-pane glass-style="regular" corner-size="26"
-                  interactive="true" continuous="true" scheme="light" position="absolute" inset=0
-                  pointer-events="none" aria-hidden=true
-                image "symbol:icon.chevron-backward" font-size=20 font-weight=600 color="rgba(30, 28, 24, 0.78)" aria-hidden=true
+            button press=back buttonStyle="glass" width=52 height=52 color="rgba(30, 28, 24, 0.8)"
+              aria-label="Previous step" testId="origami-crane-back"
+              image "symbol:chevron.left" font-size=19 font-weight=600
           column flex=1 align-items="center" gap=3
             text (begun ? "Slide to fold" : "Slide here to fold by hand") font-size=13 font-weight=600 line-height="16px"
               color="rgba(30, 28, 24, 0.55)" text-align="center"
@@ -132,10 +134,6 @@ component OrigamiCrane
               color="rgba(30, 28, 24, 0.4)" text-align="center"
           view width=52 height=52 pointer-events="auto" opacity=(step < acts() ? 1 : 0.35)
             transition="opacity 400ms cubic-bezier(0.19, 1, 0.22, 1)"
-            PressableScale(press=next)
-              column width=52 height=52 border-radius=26 background-color=(env.web ? "rgba(30, 28, 24, 0.82)" : "transparent")
-                align-items="center" justify-content="center" aria-label="Next step" testId="origami-crane-next"
-                glass-pane glass-style="regular" pane-tint="rgba(30, 28, 24, 0.82)" corner-size="26"
-                  interactive="true" continuous="true" scheme="light" position="absolute" inset=0
-                  pointer-events="none" aria-hidden=true
-                image "symbol:icon.chevron-backward" font-size=20 font-weight=600 color="rgba(255, 252, 245, 0.94)" aria-hidden=true rotate=180
+            button press=next buttonStyle="prominent-glass" width=52 height=52 accent-color="#26241f"
+              aria-label="Next step" testId="origami-crane-next"
+              image "symbol:chevron.right" font-size=19 font-weight=600

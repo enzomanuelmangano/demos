@@ -135,6 +135,24 @@ fn lit(p: vec3<f32>, frag: vec2<f32>, spread: f32) -> f32 {
     return through / 24.0;
 }
 
+// The same, roughly: eight taps over a fixed width, no search for what casts the shadow. For
+// the light that is soft anyway (the sky's share, and what glows through a sheet), at a
+// quarter of the cost.
+fn wide(p: vec3<f32>, frag: vec2<f32>, spread: f32) -> f32 {
+    let s = light_space(p);
+    if (s.x <= 0.0 || s.x >= 1.0 || s.y <= 0.0 || s.y >= 1.0 || s.z >= 0.999) { return 1.0; }
+    let bias = 0.0025 / u.shadow.y;
+    let turn = ign(frag) * 6.2831853;
+    let radius = (0.035 * spread + 0.006) / u.shadow.z;
+    var through = 0.0;
+    for (var i = 0; i < 8; i = i + 1) {
+        let r = sqrt((f32(i) + 0.5) / 8.0);
+        let a = f32(i) * 2.3999632 + turn;
+        through = through + step(s.z - bias, tap(s.xy + vec2<f32>(cos(a), sin(a)) * r * radius));
+    }
+    return through / 8.0;
+}
+
 const KEY: vec3<f32> = vec3<f32>(3.0, 2.86, 2.62);
 const SKY: vec3<f32> = vec3<f32>(0.50, 0.56, 0.66);
 const TABLE: vec3<f32> = vec3<f32>(0.62, 0.60, 0.56);
@@ -188,10 +206,10 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
         let ring = 1.0 - smoothstep(0.0, 1.3, abs(r - 2.0) / rpx);
         let arm = min(abs(q.x), abs(q.y)) / min(px.x, px.y);
         let cross = (1.0 - smoothstep(0.0, 1.3, arm)) * (1.0 - smoothstep(0.16, 0.18, max(abs(q.x), abs(q.y))));
-        let ink = max(max(fine * 0.085 * smoothstep(5.0, 14.0, room), bold * 0.17 * smoothstep(1.5, 5.0, room)) * near, max(ring * 0.2 * near, cross * 0.3));
+        let ink = max(max(fine * 0.17 * smoothstep(5.0, 14.0, room), bold * 0.32 * smoothstep(1.5, 5.0, room)) * near, max(ring * 0.36 * near, cross * 0.45));
         // lit evenly, like a sheet under a studio light: the paper's shadow is all that shades it
         let key = lit(i.world, frag, 1.0);
-        let sky = lit(i.world, frag, 9.0);
+        let sky = wide(i.world, frag, 9.0);
         let shade = (0.74 + 0.26 * key) * (0.9 + 0.1 * sky);
         let sheet = mix(vec3<f32>(0.80, 0.83, 0.90), vec3<f32>(1.0), shade) * 0.88 * shade;
         let c = mix(sheet, vec3<f32>(0.30, 0.36, 0.50) * shade, ink);
@@ -233,8 +251,8 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let towards = i.world + n * 0.006;
     let direct = max(ndl, 0.0) * lit(towards, frag, 1.0);
     // light on the other side of a single sheet glows through it
-    let glow = max(-ndl, 0.0) * lit(i.world - n * 0.006, frag, 1.0) * (1.0 - i.paper.z * 0.7);
-    let open = 0.45 + 0.55 * lit(towards, frag, 9.0);
+    let glow = max(-ndl, 0.0) * wide(i.world - n * 0.006, frag, 1.0) * (1.0 - i.paper.z * 0.7);
+    let open = 0.45 + 0.55 * wide(towards, frag, 9.0);
     let up = 0.5 + 0.5 * n.z;
     let ambient = mix(TABLE * 0.55, SKY, up) * open;
     let h = normalize(l + view);
