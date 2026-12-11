@@ -190,7 +190,7 @@ private struct StreamPageView: View {
         let lineStart = streamLead + lineAfter
         let wordCount = Double(page.line.split(separator: " ").count)
         let total = max(streamLead + Double(page.heading.count) * headingGap + headingTake, lineStart + wordCount * lineGap + lineTake) + 0.05
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(page.heading)
                 .font(allo("Allo-Bold", 26, .bold))
                 .tracking(-0.3)

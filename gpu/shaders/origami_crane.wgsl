@@ -210,7 +210,7 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
         // (the rules stand back where the page writes: under its words at the top and its
         // controls at the bottom)
         let down = frag.y / u.canvas.y;
-        let ink = drawn * smoothstep(0.17, 0.36, down) * (1.0 - smoothstep(0.80, 0.90, down));
+        let ink = drawn * smoothstep(0.14, 0.32, down) * (1.0 - smoothstep(0.80, 0.89, down));
         // lit evenly, like a sheet under a studio light: the paper's shadow is all that shades it
         let key = lit(i.world, frag, 1.0);
         let sky = wide(i.world, frag, 9.0);

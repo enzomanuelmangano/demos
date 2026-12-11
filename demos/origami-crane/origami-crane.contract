@@ -5,7 +5,7 @@
 // (round it and over it), two fingers bring it closer, a double tap puts the camera back.
 // The paper, its folds and its light are drawn in Rust (gpu/src/origami_crane.rs, packages/origami).
 // Haptics are the surface's (its `feel`): a tick at a press, the fold landing, a detent under the finger, the ends.
-use DemoEnv, demoButtonRow from "../env.contract"
+use DemoEnv, demoButtonRow, concentricInset from "../env.contract"
 
 // One field of the surface's "act|acts|part|title|how" words.
 fn part(caption: string, i: number): string = match caption.split("|").at(i) { case some(v) => v, case none => "" }
@@ -15,11 +15,21 @@ fn num(s: string): number = match parseNumber(s) { case some(n) => n, case none 
 fn acts(): number = 27
 
 // How tall the page's words are at the top, and its controls at the bottom (the invisible list).
-fn wordsHeight(): number = 148
+fn wordsHeight(): number = 152
 // What stands above the words: on iOS nothing (the demo screen shows no close or info button
 // for this demo), on the web the page's close button.
-fn topRow(web: bool): number = web ? demoButtonRow() : 10
-fn listHeight(): number = 136
+fn topRow(web: bool): number = web ? demoButtonRow() : 12
+// The layout, on one grid of 8:
+// - the words keep a margin of 24 from the sides and start 16 under the status bar; the count,
+//   8, the heading, 8, the instruction;
+// - the arrows are 48 across and concentric with the display's corners (their centre is the
+//   corner arc's: `concentricInset`), so they sit as far from the side as from the bottom;
+// - the dots ride 24 above the arrows, and the list (and the paper's free space) ends 16 above
+//   the dots.
+fn arrow(): number = 48
+fn arrowInset(): number = concentricInset(arrow())
+fn dotsBottom(): number = arrowInset() + arrow() + 24
+fn listHeight(): number = dotsBottom() + 3 + 16
 
 // The arrival: the paper fades up as it comes down onto the table (the canvas moves it), and the
 // caption rises into place a beat later. Both on cubic-bezier(0.19, 1, 0.22, 1): most of the way
@@ -100,7 +110,7 @@ component OrigamiCrane
       step = num(m.slice(5))
   view
     column position="absolute" inset=0 background-color="#f1f1f1" testId="origami-crane"
-      canvas surface=origami_crane("", nexts, backs, env.safeTop + topRow(env.web) + wordsHeight(), env.safeBottom + listHeight(), env.safeBottom + 16 + 48 + 24) message=heard
+      canvas surface=origami_crane("", nexts, backs, env.safeTop + topRow(env.web) + wordsHeight(), listHeight(), dotsBottom()) message=heard
         position="absolute" top=0 left=0 width="100%" height="100%"
         touch-action="none" testId="origami-crane-canvas" animation="craneArrive 700ms cubic-bezier(0.19, 1, 0.22, 1) both"
         aria-label="Drag the paper to turn it. Slide along the bottom to fold it."
@@ -122,10 +132,10 @@ component OrigamiCrane
         // coming into focus (modules/apple/StreamText.swift)
         if not env.web
           stream-text heading=part(caption, 3) line=part(caption, 4) aria-label=`${part(caption, 3)}. ${part(caption, 4)}`
-            position="absolute" left=0 right=0 top=20 height=(wordsHeight() - 20) pointer-events="none"
+            position="absolute" left=0 right=0 top=24 height=(wordsHeight() - 24) pointer-events="none"
         if env.web
           for c in [caption] key=c
-            column position="absolute" left=0 right=0 top=20 gap=6 transform-origin="0% 0%"
+            column position="absolute" left=0 right=0 top=24 gap=8 transform-origin="0% 0%"
               -exact-exit-animation="craneWordsOut 150ms ease-in-out both"
               row flex-wrap="wrap" column-gap=7 aria-label=part(c, 3)
                 for w, i in part(c, 3).split(" ") key=i
@@ -144,7 +154,7 @@ component OrigamiCrane
                       text w position="absolute" left=0 top=0 filter="blur(1.1px)" font-size=15 font-family="Allo-Regular" line-height="21px" letter-spacing="-0.1px" color="rgba(30, 28, 24, 0.62)"
                         animation=`craneGhost 350ms cubic-bezier(0.22, 1, 0.36, 1) ${(part(c, 3).split(" ").length + i) * 60}ms both`
       // the controls, over the invisible list: the bar of acts, the arrows, what a drag here does
-      column position="absolute" left=20 right=20 bottom=(env.safeBottom + 16) pointer-events="none"
+      column position="absolute" left=arrowInset() right=arrowInset() bottom=arrowInset() pointer-events="none"
         animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 350ms both"
         row align-items="center" gap=12
           view width=48 height=48 pointer-events="auto" opacity=(step > 0 ? 1 : 0.35)
