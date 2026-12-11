@@ -358,8 +358,11 @@ impl OrigamiCrane {
             return;
         }
         let (p, acts) = (self.place(), self.plan.len());
-        // (an act is entered a little before its start, so words do not flicker at rest)
-        let here = ((p + 0.02).floor().max(0.0) as usize).min(acts);
+        // Under a finger the words are those of the act the paper is in. Let go, or played by
+        // an arrow, they are those of the resting point it is nearer to: they change half way
+        // through the fold, as the paper passes the middle, not once it has settled.
+        let held = self.scroll.as_ref().is_some_and(|s| s.dragging());
+        let here = ((p + if held { 0.02 } else { 0.5 }).floor().max(0.0) as usize).min(acts);
         // An arrow pressed several times is going several acts on: the words are those of the
         // last act of the run from the first press, and do not start over at each act passed.
         let act = match self.drive {
