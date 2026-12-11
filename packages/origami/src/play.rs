@@ -58,6 +58,11 @@ pub struct Scene {
     pub puff: Vec<f32>,
     /// Seconds each step takes to play (`durations`), when the bake carries them.
     pub pace: Vec<f64>,
+    /// The crane's back: pairs of vertices (one of the front half, one of the back) along the
+    /// crease the wings fold on, in order along it. The two halves of the body part there as it
+    /// fills out, and a strip between them closes the gap (`vertices`): without it one looks
+    /// down between the wings into the white inside of the body.
+    pub back: Vec<(u32, u32)>,
     /// How far the wings are from level in the last step, as a share of that step's motion:
     /// below zero they are raised, above it lowered. The finished crane beats its wings with it.
     pub flap: f64,
@@ -136,7 +141,22 @@ impl Scene {
             let rise = ((p[1] - shape.pivot) / (shape.wing - shape.pivot)).clamp(0.0, 1.0) as f32;
             if front { rise } else { -rise }
         }).collect();
-        Scene { crane, model, baked, crease, born, fit: ([0.0; 3], 1.0), puff, pace, flap: 0.0 }
+        // the wings' crease, on each half of the body
+        let along = |want_front: bool| {
+            let mut line: Vec<u32> = (0..model.paper.len())
+                .filter(|&v| {
+                    let (front, back, point) = side[v];
+                    !point && front != back && front == want_front && (flat[v][1] - shape.wing).abs() < 1e-6
+                })
+                .map(|v| v as u32)
+                .collect();
+            line.sort_by(|&a, &b| flat[a as usize][0].total_cmp(&flat[b as usize][0]));
+            line
+        };
+        let (front, behind) = (along(true), along(false));
+        // (each vertex of the front with the one of the back at the same place along the crease)
+        let back = front.iter().filter_map(|&f| behind.iter().copied().find(|&b| (flat[b as usize][0] - flat[f as usize][0]).abs() < 1e-6).map(|b| (f, b))).collect();
+        Scene { crane, model, baked, crease, born, fit: ([0.0; 3], 1.0), puff, pace, back, flap: 0.0 }
     }
 
     /// Seconds each step takes to play: a beat, plus time for how far the paper travels and
@@ -337,6 +357,22 @@ impl Scene {
             let spine = ([[0.0, 1e3, 1e3, 1e3]; 3], [born, 1e3, 1e3, 1e3]);
             emit([qa, pa, pb], [m.paper[q], m.paper[p], m.paper[p]], shade, spine);
             emit([qa, pb, qb], [m.paper[q], m.paper[p], m.paper[q]], shade, spine);
+        }
+        // the crane's back: a strip of paper between the two halves of the body, where they
+        // have parted (marked for the shader by a crease distance of 300: dyed on both sides)
+        if step + 1 == self.crane.steps.len() {
+            let back = ([[100.0, 300.0, 100.0, 100.0]; 3], [1e3; 4]);
+            for pair in self.back.windows(2) {
+                let ((f0, b0), (f1, b1)) = (pair[0], pair[1]);
+                let (pf0, pb0, pf1, pb1) = (x[f0 as usize], x[b0 as usize], x[f1 as usize], x[b1 as usize]);
+                let apart = sub(pf0, pb0);
+                if apart[0] * apart[0] + apart[1] * apart[1] + apart[2] * apart[2] < 1e-8 {
+                    continue;
+                }
+                let paper = |v: u32| m.paper[v as usize];
+                emit([pf0, pf1, pb1], [paper(f0), paper(f1), paper(b1)], 0.0, back);
+                emit([pf0, pb1, pb0], [paper(f0), paper(b1), paper(b0)], 0.0, back);
+            }
         }
         (from as f64 + t.min(1.0)) as f32
     }

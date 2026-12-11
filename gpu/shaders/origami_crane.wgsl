@@ -224,7 +224,10 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     var n = normalize(i.normal);
     if (!front) { n = -n; }
     let weave = fibres(i.paper.xy);
-    var base = select(vec3<f32>(0.86, 0.85, 0.80), vec3<f32>(0.50, 0.04, 0.055), front);
+    let dyed = vec3<f32>(0.50, 0.04, 0.055);
+    var base = select(vec3<f32>(0.86, 0.85, 0.80), dyed, front);
+    // the crane's back (the strip that closes the body between the wings) is dyed whichever way it faces
+    if (i.crease.y > 250.0 && i.crease.y < 500.0) { base = dyed; }
     // the spine of a fold (the strip joining two faces a layer or more apart) is the paper's
     // cut edge seen from the side: one colour whichever way it faces, so the spines of layers
     // folded on the same line do not flicker white and red against each other
