@@ -98,6 +98,8 @@ const COAST: f64 = 4.5;
 /// Seconds a turn of the paper and standing the crane up take when an arrow plays them.
 const TURN_S: f64 = 0.75;
 const STAND_S: f64 = 0.7;
+/// How far past an end the list is pulled before it is felt, points.
+const PAST: f64 = 14.0;
 /// The crane's flight: seconds it takes to rise, how high it hovers (model units), seconds a
 /// beat of its wings takes, how far they rise and fall about level (shares of the last fold's
 /// motion: raised is negative), and how much the body rides each beat.
@@ -164,6 +166,13 @@ struct OrigamiCrane {
     beat: f64,
     /// How high above the table the paper is drawn, model units.
     aloft: f64,
+    /// For what the hand feels (`feel`): the place last felt, the resting point the paper has
+    /// landed on, when the last tick was, whether the list is past an end, and the wing beats felt.
+    felt: Option<f64>,
+    landed: Option<usize>,
+    felt_ms: f64,
+    past: bool,
+    beats: u32,
     /// The camera goes back to where it started (a double tap).
     home: bool,
     /// Fingers on the paper: id, where, when it last moved.
@@ -371,6 +380,88 @@ impl OrigamiCrane {
         self.drive.is_some()
     }
 
+    /// An arrow (or a key) asks for the resting point `by` on from `from`. The press is felt
+    /// at once: a tick when the paper will move, a hard stop when there is nowhere left to go.
+    fn press(&mut self, from: f64, by: f64) {
+        let to = (from + by).clamp(0.0, self.plan.len().max(1) as f64);
+        self.posted.push(if to == from { "haptic:limit" } else { "haptic:tick" }.into());
+        self.drive = Some(to);
+    }
+
+    /// What the hand feels, as paper would give it. Nothing is felt for what only the eye
+    /// follows (the words changing, the camera turning):
+    /// - a fold landing: the paper coming to rest on a resting point, once, as it closes. How
+    ///   hard depends on what landed: a crease pressed is light and crisp, the collapse and
+    ///   the petal folds (the whole sheet moving) are heavier, paper opened flat or turned
+    ///   over is soft, the last fold, which finishes the crane, is the success pattern, and a
+    ///   fold undone is always soft. An arrow pressed several times is felt landing once, at
+    ///   the end of its run;
+    /// - under a finger, each resting point passed is a tick, as a detent;
+    /// - the list pulled past either end is a hard stop, once a pull;
+    /// - the crane leaving the table is soft, and so are its first three wing beats (then
+    ///   it flies in silence), and so is its coming back down.
+    fn feel(&mut self, now: f64) {
+        let Some(scroll) = &self.scroll else { return };
+        let (p, held, acts) = (self.place(), scroll.dragging(), self.plan.len());
+        let (offset, max) = (scroll.offset, scroll.max);
+        let Some(before) = self.felt.replace(p) else {
+            self.landed = Some(p.round() as usize);
+            return;
+        };
+        // past an end
+        let past = offset < -PAST || offset > max + PAST;
+        if past && !self.past {
+            self.posted.push("haptic:limit".into());
+        }
+        self.past = past;
+        let k = p.round().max(0.0) as usize;
+        if self.landed.is_some_and(|l| (p - l as f64).abs() > 0.2) {
+            self.landed = None;
+        }
+        if held {
+            // a detent: the resting point the finger has just crossed
+            let crossed = (before - k as f64) * (p - k as f64) <= 0.0 && before != p;
+            if crossed && self.landed != Some(k) && now - self.felt_ms >= 40.0 {
+                self.posted.push("haptic:tick".into());
+                (self.landed, self.felt_ms) = (Some(k), now);
+            }
+        } else if (p - k as f64).abs() < 0.04 && self.landed != Some(k) && self.drive.is_none_or(|goal| goal == k as f64) {
+            let last = self.scene.as_ref().map_or(0, |s| s.crane.steps.len());
+            let kind = if before > k as f64 || k == 0 {
+                // a fold undone, or the crane back on the table
+                Some("impact-soft")
+            } else {
+                match self.plan[(k - 1).min(acts - 1)].2 {
+                    Act::Turn(_) | Act::Stand => Some("impact-soft"),
+                    Act::Fly => None,
+                    Act::Fold(step) if step + 1 == last => Some("success"),
+                    Act::Fold(8..=10) => Some("impact-medium"),
+                    Act::Fold(step) if step < 8 && step % 2 == 1 => Some("impact-soft"),
+                    Act::Fold(_) => Some("impact-light"),
+                }
+            };
+            if let Some(kind) = kind {
+                self.posted.push(format!("haptic:{kind}"));
+            }
+            (self.landed, self.felt_ms) = (Some(k), now);
+        }
+        // the flight
+        let table = acts as f64 - 1.0;
+        if before <= table + 0.03 && p > table + 0.03 {
+            self.posted.push("haptic:impact-soft".into());
+        }
+        if self.fly < 0.5 {
+            self.beats = 0;
+        } else if self.fly > 0.97 {
+            // (a beat is felt as the wings start down)
+            let beats = (self.beat + 0.25).floor() as u32;
+            if beats > self.beats && beats <= 3 {
+                self.posted.push("haptic:impact-soft".into());
+            }
+            self.beats = self.beats.max(beats);
+        }
+    }
+
     /// Tells the page which act the paper is in and how far through it, and ticks as the paper
     /// passes a resting point.
     fn announce(&mut self) {
@@ -394,9 +485,6 @@ impl OrigamiCrane {
             return;
         }
         {
-            if self.said.is_some() {
-                self.posted.push("haptic:selection".into());
-            }
             let (part, title, how) = if act == acts {
                 ("Orizuru", "Your paper crane", "Done. Drag it to look from every side, or slide back to redo any step.")
             } else {
@@ -472,7 +560,7 @@ impl Surface for OrigamiCrane {
             let by = (pressed.0 - seen.0) - (pressed.1 - seen.1);
             if by != 0.0 {
                 let from = self.drive.unwrap_or_else(|| self.place().round());
-                self.drive = Some((from + by).clamp(0.0, self.plan.len().max(1) as f64));
+                self.press(from, by);
             }
         }
         self.pressed = Some(pressed);
@@ -562,6 +650,7 @@ impl Surface for OrigamiCrane {
                                         self.tap = None;
                                         self.home = true;
                                         self.spin = (0.0, 0.0);
+                                        self.posted.push("haptic:impact-light".into());
                                     }
                                     _ => self.tap = Some((at_ms, x0, y0)),
                                 }
@@ -589,7 +678,7 @@ impl Surface for OrigamiCrane {
             InputEvent::Key { ref code, down: true, .. } => {
                 let by = match code.as_str() { "ArrowRight" | "ArrowDown" | "Space" => 1.0, "ArrowLeft" | "ArrowUp" => -1.0, _ => return };
                 let from = self.drive.unwrap_or_else(|| self.place().round());
-                self.drive = Some((from + by).clamp(0.0, self.plan.len() as f64));
+                self.press(from, by);
             }
             _ => {}
         }
@@ -683,6 +772,7 @@ impl Surface for OrigamiCrane {
             } else {
                 self.beat = 0.0;
             }
+            self.feel(frame.now_ms);
             // (in the air it can be seen from under: the camera may come down past level)
             self.orbit.1 = self.orbit.1.clamp(PITCHES.0 - 16.0 * self.fly - PITCH, PITCHES.1 - PITCH);
             if !moving {
@@ -954,4 +1044,75 @@ fn build(device: &wgpu::Device, format: wgpu::TextureFormat, generation: u32, si
     let capacity = 1 << 16;
     let mesh = device.create_buffer(&wgpu::BufferDescriptor { label: Some("origami crane mesh"), size: capacity, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     Gpu { format, generation, size, pipeline, uniforms, bind, mesh, capacity, color: layer("origami crane colour", format), depth: layer("origami crane depth", DEPTH), shadow, shadow_pipeline, shadow_bind }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A crane with its scene, as after its first frame.
+    fn crane() -> OrigamiCrane {
+        let mut c = OrigamiCrane { scene: Some(Scene::new(BAKE)), size: (402.0, 874.0), ..Default::default() };
+        c.ensure();
+        c.feel(0.0);
+        c
+    }
+
+    /// Plays until the paper rests, and returns what was felt on the way.
+    fn settle(c: &mut OrigamiCrane) -> Vec<String> {
+        let mut now = 0.0;
+        for _ in 0..3000 {
+            now += 1000.0 / 60.0;
+            let moving = c.play(1.0 / 60.0);
+            c.feel(now);
+            if !moving {
+                break;
+            }
+        }
+        std::mem::take(&mut c.posted)
+    }
+
+    #[test]
+    fn a_press_ticks_and_the_fold_lands_once() {
+        let mut c = crane();
+        c.press(0.0, 1.0);
+        assert_eq!(settle(&mut c), ["haptic:tick", "haptic:impact-light"]);
+        assert!((c.place() - 1.0).abs() < 1e-9);
+        // opening the paper flat again lands softly
+        c.press(1.0, 1.0);
+        assert_eq!(settle(&mut c), ["haptic:tick", "haptic:impact-soft"]);
+    }
+
+    #[test]
+    fn a_run_of_presses_lands_once_at_its_end() {
+        let mut c = crane();
+        for k in 0..5 {
+            c.press(f64::from(k), 1.0);
+        }
+        let felt = settle(&mut c);
+        assert_eq!(felt.iter().filter(|m| m.as_str() == "haptic:tick").count(), 5);
+        assert_eq!(felt.iter().filter(|m| m.starts_with("haptic:impact")).count(), 1, "{felt:?}");
+        assert!((c.place() - 5.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_press_with_nowhere_to_go_is_a_hard_stop() {
+        let mut c = crane();
+        c.press(0.0, -1.0);
+        assert_eq!(settle(&mut c), ["haptic:limit"]);
+    }
+
+    #[test]
+    fn a_fold_undone_is_soft_and_the_last_fold_is_a_success() {
+        let mut c = crane();
+        let acts = c.plan.len();
+        // to the finished crane (the act before the flight)
+        c.scroll.as_mut().unwrap().set_offset((acts as f64 - 2.0) * STOP);
+        c.feel(0.0);
+        c.posted.clear();
+        c.press(acts as f64 - 2.0, 1.0);
+        assert_eq!(settle(&mut c), ["haptic:tick", "haptic:success"]);
+        c.press(acts as f64 - 1.0, -1.0);
+        assert_eq!(settle(&mut c), ["haptic:tick", "haptic:impact-soft"]);
+    }
 }

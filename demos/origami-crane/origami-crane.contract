@@ -4,7 +4,7 @@
 // lets go at the nearest resting point. The arrows play one act. A drag on the paper turns it
 // (round it and over it), two fingers bring it closer, a double tap puts the camera back.
 // The paper, its folds and its light are drawn in Rust (gpu/src/origami_crane.rs, packages/origami).
-// Haptics: selection as the paper passes a resting point.
+// Haptics are the surface's (its `feel`): a tick at a press, the fold landing, a detent under the finger, the ends.
 use DemoEnv, demoButtonRow from "../env.contract"
 
 // One field of the surface's "act|acts|part|title|how" words.
