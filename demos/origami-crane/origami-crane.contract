@@ -107,7 +107,7 @@ component OrigamiCrane
               column width=52 height=52 border-radius=26 background-color=(env.web ? "rgba(30, 28, 24, 0.08)" : "transparent")
                 align-items="center" justify-content="center" aria-label="Previous step" testId="origami-crane-back"
                 glass-pane glass-style="regular" corner-size="26"
-                  interactive="false" continuous="true" position="absolute" inset=0
+                  interactive="true" continuous="true" scheme="light" position="absolute" inset=0
                   pointer-events="none" aria-hidden=true
                 image "symbol:icon.chevron-backward" font-size=20 font-weight=600 color="rgba(30, 28, 24, 0.78)" aria-hidden=true
           column flex=1 align-items="center" gap=3
@@ -121,6 +121,6 @@ component OrigamiCrane
               column width=52 height=52 border-radius=26 background-color=(env.web ? "rgba(30, 28, 24, 0.82)" : "transparent")
                 align-items="center" justify-content="center" aria-label="Next step" testId="origami-crane-next"
                 glass-pane glass-style="regular" pane-tint="rgba(30, 28, 24, 0.82)" corner-size="26"
-                  interactive="false" continuous="true" position="absolute" inset=0
+                  interactive="true" continuous="true" scheme="light" position="absolute" inset=0
                   pointer-events="none" aria-hidden=true
                 image "symbol:icon.chevron-backward" font-size=20 font-weight=600 color="rgba(255, 252, 245, 0.94)" aria-hidden=true rotate=180
