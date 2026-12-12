@@ -10,8 +10,6 @@
 
 use exact_gpu::wgpu;
 use exact_gpu::{Frame, InputEvent, PointerPhase, Surface, SurfaceError, Value};
-use origami::live::Live;
-use origami::paper::Params;
 use origami::play::{stood, Act, Scene};
 
 use crate::ui_scroll::{Snap, UiScroll, FAST};
@@ -48,21 +46,20 @@ struct View {
     lift: f64,
     /// A debug view of the shader (0 none).
     debug: f32,
-    /// The paper simulated as it is drawn (`origami::live`), folded up to this step (0: the
-    /// baked motion).
-    live: usize,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { at: 0.0, yaw: 20.0, pitch: 42.0, zoom: 1.0, gap: 0.00015, auto: true, lift: 0.0, debug: 0.0, live: 0 }
+        View { at: 0.0, yaw: 20.0, pitch: 42.0, zoom: 1.0, gap: 0.00015, auto: true, lift: 0.0, debug: 0.0 }
     }
 }
 
 fn parse(spec: &str) -> View {
     let mut v = View { auto: false, ..View::default() };
     for token in spec.split('_').filter(|t| !t.is_empty()) {
-        let (key, value) = token.split_at(1);
+        // (a token's key is its first character, whatever it is: the spec comes from a URL)
+        let Some(first) = token.chars().next() else { continue };
+        let (key, value) = token.split_at(first.len_utf8());
         let n: f64 = value.parse().unwrap_or(0.0);
         match key {
             "s" => v.at = n,
@@ -72,7 +69,6 @@ fn parse(spec: &str) -> View {
             "g" => v.gap = n / 1000.0,
             "a" => v.auto = true,
             "d" => v.debug = n as f32,
-            "n" => v.live = if n >= 1.0 { n as usize } else { 9 },
             _ => {}
         }
     }
@@ -202,9 +198,6 @@ struct OrigamiCrane {
     started: Option<f64>,
     vertices: Vec<f32>,
     gpu: Option<Gpu>,
-    /// The simulated paper, and when it finished its step (it rests a moment before the next).
-    live: Option<Live>,
-    rested_ms: Option<f64>,
 }
 
 struct Gpu {
@@ -766,6 +759,14 @@ impl Surface for OrigamiCrane {
                     self.drive = Some(self.place().round());
                 }
             }
+            // a list caught as it settled (a touch that never dragged) rests where it was caught,
+            // between two acts: left alone there, the paper goes on to the nearer one
+            if !held && self.drive.is_none() && self.wheel_ms.is_none() {
+                let place = self.place();
+                if (place - place.round()).abs() > 1e-3 {
+                    self.drive = Some(place.round());
+                }
+            }
             if !held {
                 moving |= self.play(dt);
             }
@@ -866,31 +867,7 @@ impl Surface for OrigamiCrane {
         let up = stood((view.at - (steps - 1.0)).max(0.0));
         view.yaw += 25.0 * up;
         view.pitch = (view.pitch + 7.0 * up).min(PITCHES.1.max(view.pitch));
-        let clock = if view.live > 0 {
-            // the paper folds itself, one step after another, then starts again
-            let live = self.live.get_or_insert_with(|| Live::new(0.16, Params::default()));
-            match self.rested_ms {
-                Some(since) if frame.now_ms - since > 600.0 => {
-                    self.rested_ms = None;
-                    if live.step + 1 < view.live.min(live.crane.steps.len()) {
-                        let next = live.step + 1;
-                        live.begin(next);
-                    } else {
-                        *live = Live::new(0.16, Params::default());
-                    }
-                }
-                Some(_) => {}
-                None => {
-                    if live.tick(1.0 / 60.0) {
-                        self.rested_ms = Some(frame.now_ms);
-                    }
-                }
-            }
-            live.vertices(&mut self.vertices);
-            view.yaw = if live.turned { 160.0 } else { 20.0 };
-            view.zoom *= 0.6;
-            1e3
-        } else {
+        let clock = {
             // the flight: the wings rise slowly and come down a little faster, and the body
             // rides each beat, highest just after the wings have come down
             let turn = self.beat * std::f64::consts::TAU;
@@ -909,9 +886,7 @@ impl Surface for OrigamiCrane {
             self.vertices.extend_from_slice(&[centre[0] + x * far, centre[1] + y * far, under, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1e3, 1e3, 1e3, 1e3, 1e3, 1e3, 1e3, 1e3]);
         }
         // the shade under the layers' edges: over the paper and the table, and not in the light's view
-        if view.live == 0 {
-            self.vertices.extend_from_slice(&scene.rim);
-        }
+        self.vertices.extend_from_slice(&scene.rim);
         // the paginator, over everything
         if !self.lab {
             self.dots(frame.scale);
@@ -981,7 +956,7 @@ impl Surface for OrigamiCrane {
         pass.set_pipeline(&gpu.overlay);
         pass.draw(paper + 6..(self.vertices.len() / STRIDE) as u32, 0..1);
         drop(pass);
-        view.auto || moving || view.live > 0
+        view.auto || moving
     }
 }
 

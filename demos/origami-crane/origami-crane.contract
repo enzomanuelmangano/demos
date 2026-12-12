@@ -76,7 +76,7 @@ component OrigamiCrane
   state caption = "0|37||Fold corner to corner|Bring one corner onto the opposite one, folding on the pencilled line. Press the fold flat."
   // Which way the words last changed: 1 on, -1 back.
   state heading = 1
-  // The resting point the paper is asked to go to: 0 is the flat square, 26 the finished crane.
+  // The resting point the paper is asked to go to: 0 is the flat square, the last one the crane flying.
   state step = 0
   // Whether the reader has folded anything yet (the hint goes once they have).
   state begun = false
