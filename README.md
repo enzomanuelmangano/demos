@@ -1,6 +1,6 @@
 # Demos on Exact
 
-The Demos launcher and its 109 animations, rebuilt on Exact:
+The Demos launcher and its 110 animations, rebuilt on Exact:
 the UI and state are written in Contract, the heavy per-frame work (Skia-style drawing, shaders,
 physics) runs in Rust on wgpu, and the few things that must be native UIKit live in Swift.
 

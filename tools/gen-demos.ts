@@ -56,6 +56,15 @@ const dropped = new Set(['shake-to-delete', 'dynamic-blur-tabs', 'record-button'
 const noInspiration = new Set(['sphere-waves']);
 
 const q = (s: string) => JSON.stringify(s);
+// Demos that exist only in this app (the RN registry does not know them), newest first: they
+// lead the list. Their icon's square original is tools/exact-icons/<slug>.png.
+const exactOnly = [
+  { slug: 'origami-crane', name: 'Origami', backdrop: '#f1f1f1', story: 'A square of paper folds into the traditional crane, the orizuru, one fold at a time. Slide to fold it by hand, drag the paper to look around it.' },
+];
+const own = exactOnly.map(d => {
+  copyFileSync(resolve(APP, `tools/exact-icons/${d.slug}.png`), resolve(APP, `assets/app-icons/${d.slug}.png`));
+  return `    Demo(slug=${q(d.slug)}, name=${q(d.name)}, label=${q(d.name)}, icon=${q(`assets/app-icons/${d.slug}.png`)}, backdrop=${q(d.backdrop)}, inspiration="", story=${q(d.story)}, actionLabel="", actionUrl="", unstable=false, ported=${ported.has(d.slug)})`;
+});
 const rows = order
   .filter(slug => meta[slug] !== undefined && !dropped.has(slug))
   .reverse()
@@ -85,9 +94,9 @@ shape Demo
 
 fn allDemos(): Demo[] =
   [
-${rows.join(',\n')}
+${[...own, ...rows].join(',\n')}
   ]
 `);
 // The copies above are square; the home draws the icon shape from the alpha (gen-icons.ts).
 await bakeIcons();
-console.log(`${rows.length} demos, ${ported.size} ported`);
+console.log(`${own.length + rows.length} demos, ${ported.size} ported`);

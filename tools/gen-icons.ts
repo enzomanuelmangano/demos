@@ -4,7 +4,8 @@
 //
 //   bun tools/gen-icons.ts
 //
-// Reads the originals (.legacy/assets/app-icons/*.png, the RN app's, square) and writes the shaped
+// Reads the originals (.legacy/assets/app-icons/*.png, the RN app's, square; tools/exact-icons/*.png for the
+// demos that exist only in this app) and writes the shaped
 // copies over assets/app-icons/. It always bakes from the originals, so running it
 // again never rounds twice. tools/gen-demos.ts runs it right after copying the icons in.
 //
@@ -73,7 +74,9 @@ export async function renderMask(path: string, px = ICON_PX): Promise<void> {
 /** Bakes every icon already copied into the app (a name in `names`, or all of them). */
 export async function bakeIcons(names?: string[]): Promise<number> {
   const outDir = resolve(APP, 'assets/app-icons');
-  const files = (names ?? readdirSync(outDir)).filter(f => f.endsWith('.png') && existsSync(resolve(RN, 'assets/app-icons', f)));
+  // (an icon's original is the RN app's, or tools/exact-icons/ for a demo that exists only here)
+  const original = (f: string) => [resolve(RN, 'assets/app-icons', f), resolve(APP, 'tools/exact-icons', f)].find(p => existsSync(p));
+  const files = (names ?? readdirSync(outDir)).filter(f => f.endsWith('.png') && original(f) !== undefined);
   const tmp = mkdtempSync(join(tmpdir(), 'icons-'));
   try {
     const mask = join(tmp, 'mask.png');
@@ -81,7 +84,7 @@ export async function bakeIcons(names?: string[]): Promise<number> {
     let next = 0;
     const worker = async () => {
       for (let i = next++; i < files.length; i = next++) {
-        const input = resolve(RN, 'assets/app-icons', files[i]);
+        const input = original(files[i])!;
         await magick([
           input, '-resize', `${ICON_PX}x${ICON_PX}!`, '-alpha', 'off', mask, '-compose', 'CopyOpacity', '-composite',
           '-define', 'png:compression-level=9', '-define', 'png:exclude-chunks=all', 'PNG32:' + resolve(outDir, files[i]),
