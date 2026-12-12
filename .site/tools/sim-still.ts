@@ -2,18 +2,22 @@
 // The still of the Demos app's launcher that /demos shows until the live frame loads (docs/decisions.md D12): the
 // app's framed iPhone Air at scale 1, its stage made transparent, the frame plus the 24 px the app keeps around it
 // (492 x 984 CSS px), at 2x, as WebP with alpha. Re-run after the launcher changes (an icon, the wallpaper):
-//   bun tools/sim-still.ts [origin, default http://127.0.0.1:4310]   (the composed output must be served there)
+//   bun tools/sim-still.ts [origin, default http://127.0.0.1:4310] [path, default /demos/app/]
+// (the composed site served at the origin; or the Demos app alone, with path `/`). It records what it is a picture
+// of (tools/sim-still-key.ts), which `tools/lint.sh generated` checks: a launcher that changed fails there.
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { launch, newPage } from './parity/cdp.ts';
+import { writeStillKey } from './sim-still-key.ts';
 
 const origin = process.argv[2] ?? 'http://127.0.0.1:4310';
+const path = process.argv[3] ?? '/demos/app/';
 const out = join(import.meta.dir, '../assets/images/demos/sim-still.webp');
 const { cdp, kill } = await launch({ port: 9362 });
 const page = await newPage(cdp, 1200);
 await page.send('Emulation.setDeviceMetricsOverride', { width: 600, height: 1032, deviceScaleFactor: 2, mobile: false });
 await page.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
-await page.goto(`${origin}/demos/app/`);
+await page.goto(`${origin}${path}`);
 await Bun.sleep(6000);
 const rect = await page.eval<{ x: number; y: number; w: number; h: number }>(`(() => {
   const stage = document.querySelector('[data-testid="web-stage"]') ?? document.querySelector('[testid="web-stage"]');
@@ -34,5 +38,6 @@ await Bun.write(png, Buffer.from(shot.data, 'base64'));
 kill();
 const r = spawnSync('cwebp', ['-quiet', '-q', '80', '-alpha_q', '90', '-m', '6', png, '-o', out], { stdio: 'inherit' });
 if (r.status) process.exit(r.status);
+writeStillKey();
 console.log(`${out}: ${Bun.file(out).size} B`);
 process.exit(0);
