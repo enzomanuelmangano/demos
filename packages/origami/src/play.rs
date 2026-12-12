@@ -319,7 +319,11 @@ impl Scene {
         };
         let (a, b) = (reach(&pose(&frames[0])), if step + 1 == steps { reach(&x) } else { reach(&pose(&frames[FRAMES])) });
         let e = if last { smooth((t / 0.5).min(1.0)) as f32 } else { eased as f32 };
-        self.fit = ([a.0[0] + (b.0[0] - a.0[0]) * e, a.0[1] + (b.0[1] - a.0[1]) * e, a.0[2] + (b.0[2] - a.0[2]) * e], a.1 + (b.1 - a.1) * e);
+        let centre = [a.0[0] + (b.0[0] - a.0[0]) * e, a.0[1] + (b.0[1] - a.0[1]) * e, a.0[2] + (b.0[2] - a.0[2]) * e];
+        // (and never less than the paper reaches from there now: folding, it stands up off the
+        // table, toward the camera, and would leave the frame)
+        let now = x.iter().map(|p| ((p[0] - centre[0]).powi(2) + (p[1] - centre[1]).powi(2) + (p[2] - centre[2]).powi(2)).sqrt()).fold(0.0, f32::max);
+        self.fit = (centre, (a.1 + (b.1 - a.1) * e).max(now));
         let near = |v: f64| smooth((v.min(1.0 - v) / 0.07).clamp(0.0, 1.0));
         let astir = if last || lift > 0.0 { 1.0 } else { near(t.clamp(0.0, 1.0)).max(near(turn)) };
         Posed { x, step, eased, t, up: [st, -ct * ss, ct * cs], astir }

@@ -82,7 +82,7 @@ fn parse(spec: &str) -> View {
 
 /// How far the camera stands from the paper, in the paper's reach: the closer, the wider the
 /// lens that frames it and the stronger the perspective.
-const LENS: f32 = 2.7;
+const LENS: f32 = 2.15;
 /// How long the paper takes to arrive when the demo opens.
 const ARRIVE_MS: f64 = 1400.0;
 /// Degrees the paper turns per point of drag, sideways and up and down.
@@ -245,9 +245,10 @@ fn camera(view: &View, target: [f32; 3], reach: f32, aspect: f32, shift: f32) ->
     // closer to zoom), so the paper is seen with the same perspective whatever its size. With
     // the camera fixed and the lens narrowed onto a smaller model, the small square the sheet
     // collapses into looked flat, as if drawn without perspective.
-    // (2.7 times the paper's reach away: a lens of about 45 degrees, as an eye sees a sheet
-    // on a table. From 4.5 times away, a lens of 28 degrees, a sheet turned in the air kept
-    // its far edge as long as its near one and looked drawn in parallel projection.)
+    // (a little over twice the paper's reach away: a lens of about 55 degrees, wide enough
+    // that what stands nearer the camera is plainly bigger. From 4.5 times away, a lens of 28
+    // degrees, the layers of the sheet as it collapses, one above the other, were all the same
+    // size, and the fold looked drawn in parallel projection.)
     let dist = (LENS * reach / view.zoom as f32).max(reach * 1.3 + 0.4);
     let dir = [p.cos() * y.sin(), -p.cos() * y.cos(), p.sin()];
     let eye = [target[0] + dir[0] * dist, target[1] + dir[1] * dist, target[2] + dir[2] * dist];
