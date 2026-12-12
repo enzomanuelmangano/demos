@@ -269,9 +269,14 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let gx = (cx * py.y - cy * px.y) / safe;
     let gy = (cy * px.x - cx * py.x) / safe;
     let len = max(sqrt(gx * gx + gy * gy), vec4<f32>(1e-6));
-    // (measured from the middle of the line outward, so the dashes are the same on both of
-    // its sides, and walk from its middle to its ends)
-    let along = abs(i.paper.x * (-gy / len) + i.paper.y * (gx / len));
+    // (the distance grows away from the crease on both of its sides, so the direction found
+    // points one way on one side and the other way on the other: it is turned to point
+    // rightward on the paper, or up if the crease is upright, and the dashes then walk one
+    // way along the whole line)
+    let tx = -gy / len;
+    let ty = gx / len;
+    let turned = (tx < vec4<f32>(-1e-4)) | ((abs(tx) <= vec4<f32>(1e-4)) & (ty < vec4<f32>(0.0)));
+    let along = (i.paper.x * tx + i.paper.y * ty) * select(vec4<f32>(1.0), vec4<f32>(-1.0), turned);
     // Each dash is a capsule: a stroke two points wide with round ends, its edge one pixel
     // of antialiasing and nothing softer (a soft line reads as out of focus).
     let period = 0.11;
@@ -280,7 +285,10 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let place = fract(along / period - u.eye.w * 0.4) * period;
     let past = max(abs(place - vec4<f32>(run * 0.5)) - (vec4<f32>(run * 0.5) - r), vec4<f32>(0.0));
     let sd = sqrt(past * past + i.crease * i.crease) - r;
-    let marks = due * clamp(vec4<f32>(0.5) - sd / max(pixel, vec4<f32>(1e-6)), vec4<f32>(0.0), vec4<f32>(1.0));
+    // (where a pixel lies across two triangles the change it sees is not one crease's: a
+    // true distance changes by one for one, and what does not is left out)
+    let sound = vec4<f32>(1.0) - smoothstep(vec4<f32>(0.12), vec4<f32>(0.3), abs(len - vec4<f32>(1.0)));
+    let marks = due * sound * clamp(vec4<f32>(0.5) - sd / max(pixel, vec4<f32>(1e-6)), vec4<f32>(0.0), vec4<f32>(1.0));
     let mark = max(max(marks.x, marks.y), max(marks.z, marks.w));
     // (chalk on the dyed side, graphite on the white one: either way it stands out)
     base = mix(base, select(vec3<f32>(0.10, 0.12, 0.19), vec3<f32>(0.98, 0.96, 0.92), front), mark * select(0.8, 0.92, front));
