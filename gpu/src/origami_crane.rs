@@ -233,7 +233,11 @@ fn mul(a: &M4, b: &M4) -> M4 {
 /// drawn `shift` of the canvas's half height above its middle.
 fn camera(view: &View, target: [f32; 3], reach: f32, aspect: f32, shift: f32) -> (M4, [f32; 3]) {
     let (y, p) = ((view.yaw as f32).to_radians(), (view.pitch as f32).to_radians());
-    let dist = 9.0;
+    // The camera keeps one lens and moves: it stands as far off as the paper is big (and comes
+    // closer to zoom), so the paper is seen with the same perspective whatever its size. With
+    // the camera fixed and the lens narrowed onto a smaller model, the small square the sheet
+    // collapses into looked flat, as if drawn without perspective.
+    let dist = (4.5 * reach / view.zoom as f32).max(reach * 1.3 + 0.4);
     let dir = [p.cos() * y.sin(), -p.cos() * y.cos(), p.sin()];
     let eye = [target[0] + dir[0] * dist, target[1] + dir[1] * dist, target[2] + dir[2] * dist];
     let f = [-dir[0], -dir[1], -dir[2]];
@@ -248,7 +252,7 @@ fn camera(view: &View, target: [f32; 3], reach: f32, aspect: f32, shift: f32) ->
     let look: M4 = [[r[0], r[1], r[2], -dot(r, eye)], [up[0], up[1], up[2], -dot(up, eye)], [-f[0], -f[1], -f[2], dot(f, eye)], [0.0, 0.0, 0.0, 1.0]];
     // the paper's reach from the target fills the narrower side at zoom 1
     let half_w = reach * 1.12 * aspect.max(1.0) / view.zoom as f32;
-    let (near, far) = (1.0, 400.0);
+    let (near, far) = (0.3, 400.0);
     let sx = dist / half_w;
     let sy = sx * aspect;
     let proj: M4 = [[sx, 0.0, 0.0, 0.0], [0.0, sy, -shift, 0.0], [0.0, 0.0, far / (near - far), near * far / (near - far)], [0.0, 0.0, -1.0, 0.0]];
