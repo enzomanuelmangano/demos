@@ -98,6 +98,11 @@ const COAST: f64 = 4.5;
 /// Seconds a turn of the paper and standing the crane up take when an arrow plays them.
 const TURN_S: f64 = 0.75;
 const STAND_S: f64 = 0.7;
+/// How many times longer than its travel alone would give it a reverse fold takes.
+const REVERSE: f64 = 1.8;
+/// How far through a fold the page's words pass to the next act: late, when the fold can be
+/// seen to be made, but before the paper has settled.
+const WORDS_AT: f64 = 0.8;
 /// How far past an end the list is pulled before it is felt, points.
 const PAST: f64 = 14.0;
 /// The crane's flight: seconds it takes to rise, how high it hovers (model units), seconds a
@@ -320,7 +325,8 @@ impl OrigamiCrane {
                         Act::Turn(_) => TURN_S,
                         Act::Stand => STAND_S,
                         Act::Fly => FLY_S,
-                        Act::Fold(step) => pace.get(step).copied().unwrap_or(1.2) * if step + 1 == pace.len() { 0.75 } else { 1.0 },
+                        // (a reverse fold is three motions, open, swing and close: it is given the time)
+                        Act::Fold(step) => pace.get(step).copied().unwrap_or(1.2) * if step + 1 == pace.len() { 0.75 } else if scene.crane.steps[step].name.starts_with("reverse") { REVERSE } else { 1.0 },
                     };
                     (from, to, act, seconds)
                 })
@@ -497,10 +503,11 @@ impl OrigamiCrane {
         }
         let (p, acts) = (self.place(), self.plan.len());
         // Under a finger the words are those of the act the paper is in. Let go, or played by
-        // an arrow, they are those of the resting point it is nearer to: they change half way
-        // through the fold, as the paper passes the middle, not once it has settled.
+        // an arrow, they stay those of the fold being made until it is nearly made, then pass
+        // to the next: before the paper has settled, but not while it is still folding (changed
+        // half way, the tail was raised under the words for the head).
         let held = self.scroll.as_ref().is_some_and(|s| s.dragging());
-        let here = ((p + if held { 0.02 } else { 0.5 }).floor().max(0.0) as usize).min(acts);
+        let here = ((p + if held { 0.02 } else { 1.0 - WORDS_AT }).floor().max(0.0) as usize).min(acts);
         // An arrow pressed several times is going several acts on: the words are those of the
         // last act of the run from the first press, and do not start over at each act passed.
         let act = match self.drive {

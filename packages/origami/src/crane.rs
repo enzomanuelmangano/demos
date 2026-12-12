@@ -211,8 +211,11 @@ pub fn crane(shape: Shape) -> Crane {
     // wings: the two large flaps fold down over the body, one to each side. Half way through,
     // they are level: that is the finished crane.
     let (wl, wr): (V2, V2) = ([-1.0, shape.wing], [1.0, shape.wing]);
-    for (group, mountain) in [(FRONT, false), (BACK, true)] {
-        let flap = move |f: &Face| f.tags & group != 0 && !f.has(NECK) && !f.has(TAIL);
+    // (the flaps the petal folds raised, and nothing else: the layers between them, around the
+    // centre of the sheet, are the crane's back and stay standing. Folded down with the wings,
+    // the one point they all share was pulled two ways.)
+    for (petal, mountain) in [(PETAL_F, false), (PETAL_B, true)] {
+        let flap = move |f: &Face| f.has(petal);
         s.fold(&Fold { a: wl, b: wr, side: [0.0, 1.0], through: &flap, piece: &all, mountain, tag: 0 });
     }
     mark(&mut s, &mut steps, "fold the wings down");
