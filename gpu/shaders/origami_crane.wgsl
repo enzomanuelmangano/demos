@@ -178,6 +178,11 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let py = dpdy(i.paper.xy);
     let cx = dpdx(i.crease);
     let cy = dpdy(i.crease);
+    // (and the table's: Chrome's compiler refuses a derivative taken after a branch on a
+    // varying, and the page would stay black on the web)
+    let ruled = vec2<f32>(i.world.x + i.world.y, i.world.x - i.world.y) * 0.70710678;
+    let ruled_px = max(fwidth(ruled), vec2<f32>(1e-5));
+    let round_px = max(fwidth(length(i.world.xy)), 1e-5);
     if (i.paper.w > 1.5) {
         // a dot of the paginator: a capsule, from its centre in points (paper.xy), its half
         // size (crease.xy) and its opacity (crease.z)
@@ -202,9 +207,9 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
         // fourth one stronger; a circle passes through its corners and a small cross marks its
         // centre. They are drawn a pixel wide wherever they are, and thin out with distance.
         let d = length(i.world.xy - u.focus.xy) / max(u.focus.w, 0.1);
-        let q = vec2<f32>(i.world.x + i.world.y, i.world.x - i.world.y) * 0.70710678;
+        let q = ruled;
         let cell = 0.35355339;
-        let px = max(fwidth(q), vec2<f32>(1e-5));
+        let px = ruled_px;
         let minor = abs(fract(q / cell - 0.5) - 0.5) * cell / px;
         let major = abs(fract(q / (cell * 4.0) - 0.5) - 0.5) * cell * 4.0 / px;
         let fine = 1.0 - smoothstep(0.0, 1.1, min(minor.x, minor.y));
@@ -213,7 +218,7 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
         let room = min(cell / px.x, cell / px.y);
         let near = exp(-d * d * 0.02);
         let r = length(i.world.xy);
-        let rpx = max(fwidth(r), 1e-5);
+        let rpx = round_px;
         let ring = 1.0 - smoothstep(0.0, 1.3, abs(r - 2.0) / rpx);
         let arm = min(abs(q.x), abs(q.y)) / min(px.x, px.y);
         let cross = (1.0 - smoothstep(0.0, 1.3, arm)) * (1.0 - smoothstep(0.16, 0.18, max(abs(q.x), abs(q.y))));

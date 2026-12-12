@@ -7,6 +7,8 @@ const tags = [
   'rolling-count', 'demo-card', 'glass-button', 'mate-haptic', 'swift-slider', 'painting-menu', 'variable-blur',
   'glass-pane', 'inspiration-sheet', 'audio-track', 'system-alert', 'toggle-sheet', 'music-tabbar', 'native-tabbar',
   'page-dots', 'search-reveal', 'still-art', 'icon-grid', 'motion-feed', 'home-shake',
+  // (iOS only: on the web the origami page writes its words in Contract; named here because the roster is one)
+  'stream-text',
 ];
 export const roster = Object.fromEntries(tags.map((t) => [t, { snapshot: false }]));
 
