@@ -577,6 +577,19 @@ impl OrigamiCrane {
         }
     }
 
+    /// Whether the paper rests before an act whose fold makes new creases (they are pencilled
+    /// on it, in dashes).
+    fn guided(&self) -> bool {
+        let Some(scene) = &self.scene else { return false };
+        let at = self.place().round() as usize;
+        let step = match self.plan.get(at).map(|a| a.2) {
+            Some(Act::Turn(step) | Act::Fold(step)) => step,
+            _ => return false,
+        };
+        let to = scene.crane.steps[step].to as f32;
+        scene.born.iter().any(|&born| born == to)
+    }
+
     /// Whether a point of the canvas is on the invisible list (the page's lower part).
     fn on_list(&self, y: f32) -> bool {
         f64::from(y) >= self.size.1 - self.insets.1
@@ -777,6 +790,11 @@ impl Surface for OrigamiCrane {
             } else {
                 moving = true;
             }
+            // the fold to make is drawn in dashes that walk along it: while one shows, the
+            // surface keeps drawing
+            if !moving && self.guided() {
+                moving = true;
+            }
             // the page hears which resting point the paper is at or on its way to (it dims an
             // arrow that has nowhere left to go)
             let rest = self.drive.unwrap_or_else(|| self.place().round()).max(0.0) as usize;
@@ -914,7 +932,7 @@ impl Surface for OrigamiCrane {
             l0: l[0],
             l1: l[1],
             l2: l[2],
-            eye: [eye[0], eye[1], eye[2], 0.0],
+            eye: [eye[0], eye[1], eye[2], ((frame.now_ms / 1000.0) % 600.0) as f32],
             light: [light[0], light[1], light[2], view.debug],
             canvas: [size.0 as f32, size.1 as f32, frame.scale, srgb],
             shadow: [SHADOW as f32, span[1], span[0], clock],

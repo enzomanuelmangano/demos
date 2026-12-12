@@ -172,6 +172,12 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let frag = i.clip.xy;
     // how much paper a pixel covers across each crease (taken here, before any branch)
     let pixel = fwidth(i.crease);
+    // how the paper and the distances to the creases change across the pixel (for the dashes
+    // of the fold to make: which way each crease runs on the paper)
+    let px = dpdx(i.paper.xy);
+    let py = dpdy(i.paper.xy);
+    let cx = dpdx(i.crease);
+    let cy = dpdy(i.crease);
     if (i.paper.w > 1.5) {
         // a dot of the paginator: a capsule, from its centre in points (paper.xy), its half
         // size (crease.xy) and its opacity (crease.z)
@@ -254,10 +260,26 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     // the fold makes them (they come in over the end of the fold before)
     let ahead = i.born - vec4<f32>(1.0) - vec4<f32>(u.shadow.w);
     let due = select((vec4<f32>(1.0) - made) * (vec4<f32>(1.0) - smoothstep(vec4<f32>(0.0), vec4<f32>(0.3), ahead)), vec4<f32>(0.0), spine);
-    let stroke = max(vec4<f32>(0.011), pixel * 1.2);
-    let marks = due * exp(-i.crease * i.crease / (stroke * stroke));
+    // The fold to make is a dashed line, no thicker than a crease, its dashes walking slowly
+    // along it. A crease's distance grows straight away from it, so the way the distance
+    // changes over the paper gives the crease's direction, and the paper's place along that
+    // direction is where on the line a point is.
+    let det = px.x * py.y - px.y * py.x;
+    let safe = select(det, 1.0, abs(det) < 1e-12);
+    let gx = (cx * py.y - cy * px.y) / safe;
+    let gy = (cy * px.x - cx * py.x) / safe;
+    let len = max(sqrt(gx * gx + gy * gy), vec4<f32>(1e-6));
+    // (measured from the middle of the line outward, so the dashes are the same on both of
+    // its sides, and walk from its middle to its ends)
+    let along = abs(i.paper.x * (-gy / len) + i.paper.y * (gx / len));
+    let phase = fract(along / 0.085 - u.eye.w * 0.45);
+    let soft = clamp(pixel / 0.085 * 1.5, vec4<f32>(0.02), vec4<f32>(0.2));
+    let dash = smoothstep(vec4<f32>(0.0), soft, phase) * (vec4<f32>(1.0) - smoothstep(vec4<f32>(0.56), vec4<f32>(0.56) + soft, phase));
+    let stroke = max(vec4<f32>(0.0065), pixel * 0.95);
+    let marks = due * dash * exp(-i.crease * i.crease / (stroke * stroke));
     let mark = max(max(marks.x, marks.y), max(marks.z, marks.w));
-    base = mix(base, vec3<f32>(0.13, 0.16, 0.24), mark * select(0.5, 0.42, front));
+    // (chalk on the dyed side, graphite on the white one: either way it stands out)
+    base = mix(base, select(vec3<f32>(0.10, 0.12, 0.19), vec3<f32>(0.96, 0.93, 0.88), front), mark * select(0.72, 0.8, front));
 
     let ndl = dot(n, l);
     let towards = i.world + n * 0.006;
