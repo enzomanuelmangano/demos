@@ -186,7 +186,7 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     }
     if (i.paper.w < 0.5 && i.crease.y > 150.0 && i.crease.y < 250.0) {
         // the shade under a layer's edge: dark at the edge, gone at its far side
-        let a = i.crease.z * i.crease.z * 0.2;
+        let a = i.crease.z * i.crease.z * 0.11;
         return vec4<f32>(vec3<f32>(0.015, 0.012, 0.012), a);
     }
     if (u.light.w > 0.5) { return vec4<f32>(i.paper.w, i.paper.z, fract(i.crease.x), 1.0); }
@@ -219,7 +219,7 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
         // lit evenly, like a sheet under a studio light: the paper's shadow is all that shades it
         let key = lit(i.world, frag, 1.0);
         let sky = wide(i.world, frag, 9.0);
-        let shade = (0.74 + 0.26 * key) * (0.9 + 0.1 * sky);
+        let shade = (0.82 + 0.18 * key) * (0.93 + 0.07 * sky);
         let sheet = mix(vec3<f32>(0.80, 0.83, 0.90), vec3<f32>(1.0), shade) * 0.88 * shade;
         let c = mix(sheet, vec3<f32>(0.26, 0.31, 0.44) * shade, ink);
         // (the curve `finish` puts on the paper's light is undone here: the sheet is a flat white)
@@ -264,9 +264,9 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let direct = max(ndl, 0.0) * lit(towards, frag, 1.0);
     // light on the other side of a single sheet glows through it
     let glow = max(-ndl, 0.0) * wide(i.world - n * 0.006, frag, 1.0) * (1.0 - i.paper.z * 0.7);
-    let open = 0.45 + 0.55 * wide(towards, frag, 9.0);
+    let open = 0.62 + 0.38 * wide(towards, frag, 9.0);
     let up = 0.5 + 0.5 * n.z;
-    let ambient = mix(TABLE * 0.55, SKY, up) * open;
+    let ambient = mix(vec3<f32>(0.66, 0.65, 0.64), SKY * 1.25, up) * open;
     let h = normalize(l + view);
     let sheen = pow(max(dot(n, h), 0.0), 24.0) * 0.05 * direct;
     let through = select(vec3<f32>(0.46, 0.07, 0.07), vec3<f32>(0.68, 0.24, 0.24), front);

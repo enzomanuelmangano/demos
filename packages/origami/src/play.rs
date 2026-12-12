@@ -10,7 +10,7 @@ const PUFF: f64 = 0.11;
 
 pub const TURN: f64 = 0.3;
 /// How wide the shade under a layer's edge is, model units.
-const RIM: f64 = 0.065;
+const RIM: f64 = 0.05;
 /// The share of the last step's motion that stands the crane up, before its wings come down.
 pub const STAND: f64 = 0.2;
 
@@ -409,7 +409,7 @@ impl Scene {
                 let tri = m.tris[ti as usize];
                 let l = lift[m.tri_face[ti as usize] as usize];
                 let (pa, pb) = (add(x[tri[k as usize] as usize], l), add(x[tri[(k as usize + 1) % 3] as usize], l));
-                let grid = |v: f32| (v * 500.0).round() as i32;
+                let grid = |v: f32| (v * 120.0).round() as i32;
                 let (ka, kb) = ([grid(pa[0]), grid(pa[1])], [grid(pb[0]), grid(pb[1])]);
                 let key = if ka <= kb { [ka[0], ka[1], kb[0], kb[1]] } else { [kb[0], kb[1], ka[0], ka[1]] };
                 let z = pa[2] + pb[2];
