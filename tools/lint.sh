@@ -93,6 +93,12 @@ lint_ts() {
 GENERATED=(demos.contract demos/index.contract modules/apple/Architecture.generated.swift home/atlas-data.contract)
 
 lint_generated() {
+  # The site's /demos page draws a picture of the launcher's first page until the live app loads: a
+  # launcher that changed needs the picture taken again (.site/tools/sim-still-key.ts says how).
+  # Checked first, on the committed files: the generators below bake the icons again, and another
+  # ImageMagick writes other bytes for the same picture.
+  step "generated: the site's still of the launcher"
+  bun .site/tools/sim-still-key.ts --check || return 1
   step "generated: regenerate into a scratch copy and compare"
   local keep out stale=() f
   keep="$(mktemp -d)"; out="${TMPDIR:-/tmp}/lint-generated"
@@ -127,9 +133,6 @@ lint_generated() {
     return 1
   fi
   echo "generated files are up to date"
-  # The site's /demos page draws a picture of the launcher's first page until the live app loads: a
-  # launcher that changed needs the picture taken again (.site/tools/sim-still-key.ts says how).
-  bun .site/tools/sim-still-key.ts --check || return 1
 }
 
 run_all() {
