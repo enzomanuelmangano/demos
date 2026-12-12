@@ -102,14 +102,15 @@ component DemoScreen
             aria-label=(subField != "" ? "Back" : "Close")
             testId="close" position="absolute" top=top left=16 width=48 height=48
           // The info button, when the demo credits someone: it opens the Inspiration sheet.
-          if demo.story != ""
+          // (origami-crane shows none: the page is its own explanation)
+          if demo.story != "" and demo.slug != "origami-crane"
             glass-button press=inspire caption="Inspiration" symbol="info" edge="trailing"
               aria-label="Inspiration" testId="inspiration" position="absolute" top=top right=16 width=48
               height=48
         if web
           column position="absolute" top=top left=16 z-index=20
             WebRoundButton(kind=(subField != "" ? "back" : "close"), label=(subField != "" ? "Back" : "Close"), press=closeOrBack, id="close")
-          if demo.story != ""
+          if demo.story != "" and demo.slug != "origami-crane"
             column position="absolute" top=top right=16 z-index=20
               WebRoundButton(kind="info", label="Inspiration", press=inspire, id="inspiration")
       // The Inspiration sheet: a real UIKit sheet (`inspiration-sheet`, modules/apple/InspirationSheet.swift).

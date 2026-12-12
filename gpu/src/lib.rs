@@ -84,6 +84,7 @@ pub mod mnist;
 pub mod mobile_input;
 pub mod motion_blur;
 pub mod notion_qrcode;
+pub mod origami_crane;
 pub mod paper_folding;
 pub mod pomodoro_timer;
 pub mod prequel_slider;
@@ -180,6 +181,7 @@ pub static REGISTRY: Registry = Registry {
         ("mobile_input", 2, mobile_input::surface),
         ("motion_blur", 5, motion_blur::surface),
         ("notion_qrcode", 0, notion_qrcode::surface),
+        ("origami_crane", 1, origami_crane::surface),
         ("paper_folding", 0, paper_folding::surface),
         ("pomodoro_timer", 1, pomodoro_timer::surface),
         ("prequel_slider", 2, prequel_slider::surface),

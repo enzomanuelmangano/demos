@@ -1,0 +1,194 @@
+// Origami Crane: a square of paper folds into the traditional crane (orizuru), one act at a time.
+// The page says what each act is and how it is done; a row of dots shows where in the fold the paper is.
+// The lower part of the page is an invisible list: a drag along it folds the paper by hand, and
+// lets go at the nearest resting point. The arrows play one act. A drag on the paper turns it
+// (round it and over it), two fingers bring it closer, a double tap puts the camera back.
+// The paper, its folds and its light are drawn in Rust (gpu/src/origami_crane.rs, packages/origami).
+// Haptics are the surface's (its `feel`): a tick at a press, the fold landing, a detent under the finger, the ends.
+use DemoEnv, demoButtonRow, concentricInset from "../env.contract"
+
+// One field of the surface's "act|acts|part|title|how" words.
+fn part(caption: string, i: number): string = match caption.split("|").at(i) { case some(v) => v, case none => "" }
+fn num(s: string): number = match parseNumber(s) { case some(n) => n, case none => 0 }
+
+// The surface says how many acts there are (the folds, the turns of the paper and the flight) and draws a dot for each resting point.
+
+// How tall the page's words are at the top, and its controls at the bottom (the invisible list).
+fn wordsHeight(): number = 152
+// What stands above the words: the page's close button (there is no info button for this demo).
+fn topRow(web: bool): number = demoButtonRow()
+// The layout, on one grid of 8:
+// - the words keep a margin of 24 from the sides and start under the close button; the count,
+//   8, the heading, 8, the instruction;
+// - the arrows are 48 across and concentric with the display's corners (their centre is the
+//   corner arc's: `concentricInset`), so they sit as far from the side as from the bottom;
+// - the dots ride 24 above the arrows, and the list (and the paper's free space) ends 16 above
+//   the dots.
+fn arrow(): number = 48
+fn arrowInset(): number = concentricInset(arrow())
+fn dotsBottom(): number = arrowInset() + arrow() + 24
+fn listHeight(): number = dotsBottom() + 3 + 16
+
+// The arrival: the paper fades up as it comes down onto the table (the canvas moves it), and the
+// caption rises into place a beat later. Both on cubic-bezier(0.19, 1, 0.22, 1): most of the way
+// at once, then a long settle.
+keyframes craneArrive
+  from opacity=0
+  to opacity=1
+
+// A caption change: the new words rise in from the side the paper is going (up for a fold on,
+// down for a fold back), on the same curve, a beat after the old ones have started to leave.
+// The words are streamed in as the paper comes to an act, after transitions.dev's "Streaming
+// text": a word every 60 ms, each resolving over 350 ms on cubic-bezier(0.22, 1, 0.36, 1)
+// through its opacity and a blur of about a pixel. Keyframes cannot animate a blur here, so a
+// word is two copies: one a pixel out of focus that shows for the first part of those 350 ms,
+// and the word itself, which takes over from it. The soft copies are there only while the
+// words stream. The words they replace leave as "Text states swap" has them: up a little, and out.
+keyframes craneWord
+  0% opacity=0
+  22% opacity=0.12
+  100% opacity=1
+
+keyframes craneGhost
+  0% opacity=0
+  28% opacity=0.5
+  75% opacity=0
+  100% opacity=0
+
+keyframes craneWordsOut
+  to opacity=0 translate="0px -4px"
+
+keyframes craneHintIn
+  from opacity=0 translate="0px 6px"
+  to opacity=1 translate="0px 0px"
+
+keyframes craneHintOut
+  to opacity=0 translate="0px -6px"
+
+keyframes craneCaption
+  from opacity=0 translate="0px 12px"
+  to opacity=1 translate="0px 0px"
+
+component OrigamiCrane
+  props
+    env: DemoEnv
+  // What the paper says about the act it is in: "act|acts|part|title|how", from the surface.
+  state caption = "0|37||Fold corner to corner|Bring one corner onto the opposite one, folding on the pencilled line. Press the fold flat."
+  // Which way the words last changed: 1 on, -1 back.
+  state heading = 1
+  // The resting point the paper is asked to go to: 0 is the flat square, 26 the finished crane.
+  state step = 0
+  // Whether the reader has folded anything yet (the hint goes once they have).
+  state begun = false
+  // Whether the words are being written out now (their blurred copies are drawn only then).
+  state fresh = true
+  derive act = num(part(caption, 0))
+  // How many acts there are in all, as the surface counts them (the last is the flight).
+  derive acts = num(part(caption, 1))
+  // How many times each arrow has been pressed: all the page tells the paper (the surface keeps
+  // the place, and says back which resting point it is going to, in `step`).
+  state nexts = 0
+  state backs = 0
+  action back()
+    backs = backs + 1
+    begun = true
+  action next()
+    nexts = nexts + 1
+    begun = true
+  action heard(m: string)
+    if m == "haptic:selection"
+      haptic("selection")
+    if m.startsWith("step:")
+      heading = (num(part(m.slice(5), 0)) >= act ? 1 : -1)
+      caption = m.slice(5)
+      fresh = true
+      if num(part(m.slice(5), 0)) > 0
+        begun = true
+    if m == "written"
+      fresh = false
+    if m.startsWith("rest:")
+      step = num(m.slice(5))
+  view
+    column position="absolute" inset=0 background-color="#f1f1f1" testId="origami-crane"
+      canvas surface=origami_crane("", nexts, backs, env.safeTop + topRow(env.web) + wordsHeight(), listHeight(), dotsBottom()) message=heard
+        position="absolute" top=0 left=0 width="100%" height="100%"
+        touch-action="none" testId="origami-crane-canvas" animation="craneArrive 700ms cubic-bezier(0.19, 1, 0.22, 1) both"
+        aria-label="Drag the paper to turn it. Slide along the bottom to fold it."
+      // the words: which part of the fold, the act's name, how it is done
+      column position="absolute" left=24 right=24 top=(env.safeTop + topRow(env.web) + 4) height=wordsHeight()
+        pointer-events="none" testId="origami-crane-caption"
+        animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 250ms both"
+        // which act of how many: its digits roll as it changes, on when the fold goes on and back
+        // when it goes back (`rolling-count`, modules/apple/Demos.swift)
+        if act < acts
+          if not env.web
+            rolling-count count=`${act + 1} of ${acts}` family="Allo-Medium" points="12" tint="#8e8d8a" tracking="0.4"
+              anchor="top-leading" down=(heading < 0 ? "true" : "false") seconds="0.35"
+              position="absolute" left=0 top=0 width=140 height=16 pointer-events="none"
+          if env.web
+            text `${act + 1} of ${acts}` position="absolute" left=0 top=0 font-size=12 font-family="Allo-Medium" line-height="14px"
+              letter-spacing="0.4px" color="rgba(30, 28, 24, 0.45)" font-variant-numeric="tabular-nums"
+        // the act's name and what to do: on iOS a native view writes them out glyph by glyph, each
+        // coming into focus (modules/apple/StreamText.swift)
+        if not env.web
+          stream-text heading=part(caption, 3) line=part(caption, 4) aria-label=`${part(caption, 3)}. ${part(caption, 4)}`
+            position="absolute" left=0 right=0 top=28 height=(wordsHeight() - 28) pointer-events="none"
+        if env.web
+          for c in [caption] key=c
+            column position="absolute" left=0 right=0 top=28 gap=2 transform-origin="0% 0%"
+              -exact-exit-animation="craneWordsOut 150ms ease-in-out both"
+              row flex-wrap="wrap" column-gap=7 aria-label=part(c, 3)
+                for w, i in part(c, 3).split(" ") key=i
+                  view position="relative" aria-hidden=true
+                    text w font-size=26 font-family="Allo-Bold" line-height="30px" letter-spacing="-0.5px" color="rgba(30, 28, 24, 0.88)"
+                      animation=`craneWord 350ms cubic-bezier(0.22, 1, 0.36, 1) ${i * 60}ms both`
+                    if fresh
+                      text w position="absolute" left=0 top=0 filter="blur(1.4px)" font-size=26 font-family="Allo-Bold" line-height="30px" letter-spacing="-0.5px" color="rgba(30, 28, 24, 0.88)"
+                        animation=`craneGhost 350ms cubic-bezier(0.22, 1, 0.36, 1) ${i * 60}ms both`
+              row flex-wrap="wrap" column-gap=4 aria-label=part(c, 4)
+                for w, i in part(c, 4).split(" ") key=i
+                  view position="relative" aria-hidden=true
+                    text w font-size=15 font-family="Allo-Regular" line-height="21px" letter-spacing="-0.1px" color="rgba(30, 28, 24, 0.62)"
+                      animation=`craneWord 350ms cubic-bezier(0.22, 1, 0.36, 1) ${(part(c, 3).split(" ").length + i) * 60}ms both`
+                    if fresh
+                      text w position="absolute" left=0 top=0 filter="blur(1.1px)" font-size=15 font-family="Allo-Regular" line-height="21px" letter-spacing="-0.1px" color="rgba(30, 28, 24, 0.62)"
+                        animation=`craneGhost 350ms cubic-bezier(0.22, 1, 0.36, 1) ${(part(c, 3).split(" ").length + i) * 60}ms both`
+      // the controls, over the invisible list: the bar of acts, the arrows, what a drag here does
+      column position="absolute" left=arrowInset() right=arrowInset() bottom=arrowInset() pointer-events="none"
+        animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 350ms both"
+        row align-items="center" gap=12
+          view width=48 height=48 pointer-events="auto" opacity=(step > 0 ? 1 : 0.35)
+            transition="opacity 400ms cubic-bezier(0.19, 1, 0.22, 1)"
+            // the same SwiftUI glass button as the demo screen's close and info (modules/apple/Demos.swift)
+            if not env.web
+              glass-button press=back caption="Previous step" symbol="chevron.backward"
+                aria-label="Previous step" testId="origami-crane-back" width=48 height=48
+            if env.web
+              button appearance="none" press=back aria-label="Previous step" testId="origami-crane-back"
+                width=48 height=48 border-radius=24 background-color="rgba(30, 28, 24, 0.5)"
+                display="flex" align-items="center" justify-content="center"
+                svg width=17 height=17 viewBox="0 0 512 512" aria-hidden=true
+                  path d="M379 432 341 469 128 256 341 43 379 80 204 256Z" fill="#ffffff"
+          column flex=1 align-items="center" gap=3
+            // the hint shortens once the reader has folded something: the long one goes up and
+            // out as the short one comes up into its place
+            view position="relative" width="100%" height=16
+              for hint in [begun ? "Slide to fold" : "Slide here to fold by hand"] key=hint
+                text hint position="absolute" left=0 right=0 top=0 font-size=13 font-family="Allo-Bold" line-height="16px"
+                  color="rgba(30, 28, 24, 0.55)" text-align="center"
+                  animation="craneHintIn 420ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both"
+                  -exact-exit-animation="craneHintOut 220ms ease-in both"
+            text "Drag the paper to turn it · pinch to zoom" font-size=11 font-family="Allo-Regular" line-height="14px"
+              color="rgba(30, 28, 24, 0.4)" text-align="center"
+          view width=48 height=48 pointer-events="auto" opacity=(step < acts ? 1 : 0.35)
+            transition="opacity 400ms cubic-bezier(0.19, 1, 0.22, 1)"
+            // the same SwiftUI glass button as the demo screen's close and info (modules/apple/Demos.swift)
+            if not env.web
+              glass-button press=next caption="Next step" symbol="chevron.forward" edge="trailing"
+                aria-label="Next step" testId="origami-crane-next" width=48 height=48
+            if env.web
+              button appearance="none" press=next aria-label="Next step" testId="origami-crane-next"
+                width=48 height=48 border-radius=24 background-color="rgba(30, 28, 24, 0.5)"
+                display="flex" align-items="center" justify-content="center"
+                svg width=17 height=17 viewBox="0 0 512 512" aria-hidden=true
+                  path d="M133 432 171 469 384 256 171 43 133 80 308 256Z" fill="#ffffff"

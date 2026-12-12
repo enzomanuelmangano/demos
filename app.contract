@@ -15,6 +15,7 @@ routes nav
     open "/open"
     atlas "/atlas"
     snap "/snap/:slug"
+    lab "/lab/:spec"
 
 shape Host
   width: number
@@ -113,6 +114,7 @@ fn closeZone(slug: string): string = (
   slug == "magnet-spring" ? "strip" :
   slug == "metaball" ? "0.24,0.37,0.76,0.63" :
   slug == "mnist" ? "0.12,0.48,0.88,0.84" :
+  slug == "origami-crane" ? "strip" :
   slug == "scroll-transition-3d" ? "strip" :
   slug == "scrollable-bottom-sheet" ? "0,0.41,1,1" :
   slug == "sculptures-in-words" ? "strip" :
@@ -316,6 +318,11 @@ component Demos
         if e.name == "atlas"
           Atlas(demos=allDemos(), env=env, active=(top(nav).name == "atlas"), routeKey=`${e.id}`,
             closable=(stack(nav).length > 1), leave=back, notes=feedback, add=addNote, edit=editNote)
+        // The origami lab: one canvas, everything it draws fixed by the URL (gpu/src/origami_crane.rs).
+        if e.name == "lab"
+          column navigationKey=`${e.id}` navigationBar="none" -exact-safe-area="none" position="absolute" inset=0
+            canvas surface=origami_crane(e.params.spec) position="absolute" top=0 left=0 width="100%" height="100%"
+              testId="origami-lab"
         // One demo as an atlas tile mounts it, for .parity/screen-atlas/gen-snapshots.ts.
         if e.name == "snap"
           column navigationKey=`${e.id}` navigationBar="none" -exact-safe-area="none" position="absolute" inset=0

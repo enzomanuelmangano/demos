@@ -19,6 +19,7 @@ gestures = { path = "../packages/gestures" }
 draw2d = { path = "../packages/draw2d" }
 pressto = { path = "../packages/pressto" }
 noise = { path = "../packages/noise" }
+origami = { path = "../packages/origami" }
 # Inflates the bitmaps in images/ (zlib), once, when a surface first draws.
 miniz_oxide = "0.9"
 # Decodes the photo skia-bottom-sheet draws (images/), once, when it first draws.

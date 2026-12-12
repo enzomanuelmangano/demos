@@ -491,6 +491,7 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "motion",
  "noise",
+ "origami",
  "pressto",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -1992,6 +1993,10 @@ checksum = "7f59006ce1e204c30956638535b74d317bca99477b9356dfaec54c37f6f600ab"
 dependencies = [
  "num-traits",
 ]
+
+[[package]]
+name = "origami"
+version = "0.1.0"
 
 [[package]]
 name = "p256"
