@@ -133,10 +133,10 @@ component OrigamiCrane
         // coming into focus (modules/apple/StreamText.swift)
         if not env.web
           stream-text heading=part(caption, 3) line=part(caption, 4) aria-label=`${part(caption, 3)}. ${part(caption, 4)}`
-            position="absolute" left=0 right=0 top=24 height=(wordsHeight() - 24) pointer-events="none"
+            position="absolute" left=0 right=0 top=28 height=(wordsHeight() - 28) pointer-events="none"
         if env.web
           for c in [caption] key=c
-            column position="absolute" left=0 right=0 top=24 gap=8 transform-origin="0% 0%"
+            column position="absolute" left=0 right=0 top=28 gap=2 transform-origin="0% 0%"
               -exact-exit-animation="craneWordsOut 150ms ease-in-out both"
               row flex-wrap="wrap" column-gap=7 aria-label=part(c, 3)
                 for w, i in part(c, 3).split(" ") key=i
