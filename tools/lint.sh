@@ -7,7 +7,8 @@
 #                             tools/rust-lint-baseline.txt (clippy needs the Exact checkout)
 #   tools/lint.sh ts          tsc over the Bun tooling with tsconfig.json (.parity: reported only)
 #   tools/lint.sh generated   regenerate demos.contract, demos/index.contract, Architecture.generated.swift
-#                             and home/atlas-data.contract; fail when one of them changes
+#                             and home/atlas-data.contract; fail when one of them changes, or when the
+#                             site's still of the launcher is a picture of another first page
 #   tools/lint.sh all         all of the above, then a summary (exit 1 if any failed)
 #   tools/lint.sh fix         the Contract linter's autofixes (Rust is formatted by hand: see LINT.md)
 #
@@ -126,6 +127,9 @@ lint_generated() {
     return 1
   fi
   echo "generated files are up to date"
+  # The site's /demos page draws a picture of the launcher's first page until the live app loads: a
+  # launcher that changed needs the picture taken again (.site/tools/sim-still-key.ts says how).
+  bun .site/tools/sim-still-key.ts --check || return 1
 }
 
 run_all() {
