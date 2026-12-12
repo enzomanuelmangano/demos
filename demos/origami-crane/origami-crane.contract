@@ -15,11 +15,10 @@ fn num(s: string): number = match parseNumber(s) { case some(n) => n, case none 
 
 // How tall the page's words are at the top, and its controls at the bottom (the invisible list).
 fn wordsHeight(): number = 152
-// What stands above the words: on iOS nothing (the demo screen shows no close or info button
-// for this demo), on the web the page's close button.
-fn topRow(web: bool): number = web ? demoButtonRow() : 12
+// What stands above the words: the page's close button (there is no info button for this demo).
+fn topRow(web: bool): number = demoButtonRow()
 // The layout, on one grid of 8:
-// - the words keep a margin of 24 from the sides and start 16 under the status bar; the count,
+// - the words keep a margin of 24 from the sides and start under the close button; the count,
 //   8, the heading, 8, the instruction;
 // - the arrows are 48 across and concentric with the display's corners (their centre is the
 //   corner arc's: `concentricInset`), so they sit as far from the side as from the bottom;

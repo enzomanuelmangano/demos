@@ -96,22 +96,21 @@ component DemoScreen
             position="absolute" inset=0 pointer-events="none" aria-hidden=true
         // The close button: a real SwiftUI glass button (`glass-button`, modules/apple/Demos.swift).
         // In a demo's sub-page it is Back and plays the demo's own way back instead of closing.
-        // (origami-crane shows neither: its words start at the top, and it closes by the swipe
-        // down from the top strip)
-        if not web and demo.slug != "origami-crane"
+        if not web
           glass-button press=closeOrBack caption=(subField != "" ? "Back" : "Close") kind=(subField != "" ? "back" : "close")
             symbol=(subField != "" ? "chevron.backward" : "xmark")
             aria-label=(subField != "" ? "Back" : "Close")
             testId="close" position="absolute" top=top left=16 width=48 height=48
           // The info button, when the demo credits someone: it opens the Inspiration sheet.
-          if demo.story != ""
+          // (origami-crane shows none: the page is its own explanation)
+          if demo.story != "" and demo.slug != "origami-crane"
             glass-button press=inspire caption="Inspiration" symbol="info" edge="trailing"
               aria-label="Inspiration" testId="inspiration" position="absolute" top=top right=16 width=48
               height=48
         if web
           column position="absolute" top=top left=16 z-index=20
             WebRoundButton(kind=(subField != "" ? "back" : "close"), label=(subField != "" ? "Back" : "Close"), press=closeOrBack, id="close")
-          if demo.story != ""
+          if demo.story != "" and demo.slug != "origami-crane"
             column position="absolute" top=top right=16 z-index=20
               WebRoundButton(kind="info", label="Inspiration", press=inspire, id="inspiration")
       // The Inspiration sheet: a real UIKit sheet (`inspiration-sheet`, modules/apple/InspirationSheet.swift).
