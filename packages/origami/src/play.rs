@@ -99,7 +99,8 @@ impl Scene {
         for (step, frames) in crane.steps.iter().zip(&mut baked) {
             // (not in a reverse fold: there the paper that ends where it began opens like a
             // book on the way, and its motion is made exactly, not solved)
-            if matches!(step.guess, crate::sim::Guess::Reverse { .. }) {
+            // (nor in the collapse, where the whole sheet is turned to stand as it closes)
+            if matches!(step.guess, crate::sim::Guess::Reverse { .. }) || step.name.starts_with("collapse") {
                 continue;
             }
             let mut stays = vec![false; model.paper.len()];

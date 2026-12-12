@@ -292,7 +292,7 @@ fn words(act: Act, name: &str) -> (&'static str, &'static str) {
         (Act::Fold(3), _) => ("Unfold", "Open it flat. You should see two creases crossing in the middle."),
         (Act::Fold(5), _) => ("Unfold", "Open it flat again."),
         (Act::Fold(7), _) => ("Unfold", "Open it flat. Four creases should now cross in the middle, like a star."),
-        (_, "collapse into the square base") => ("Collapse into a square", "Bring three corners down onto the fourth. The creases fold the sides in by themselves, and the sheet closes into a small square."),
+        (_, "collapse into the square base") => ("Collapse into a square", "Push the middle up and bring the four corners together underneath. The creases fold the sides in by themselves. Then lay it flat: a small square."),
         // the petal fold, prepared: three creases first, then the fold on them
         (_, "crease the front, left edge") => ("Fold the left edge in", "The petal fold needs three creases first. Take the lower left edge of the top flap and fold it to the centre line."),
         (_, "crease the front, right edge") => ("Fold the right edge in", "Do the same with the lower right edge. The two meet in the middle, like a kite."),

@@ -104,6 +104,52 @@ fn main() {
                 }
             }
         }
+        // The collapse, as the sheet makes it in the hand: evenly. Solved with one quarter held
+        // flat on the table, the other three rise over it and close like the sides of a box, a
+        // form of right angles that reads as a drawing of stacked cubes. Its four creases cross
+        // at the centre and cut the sheet in eight; there is one motion that treats all eight
+        // alike, and it is made here exactly:
+        // 1. the centre stays up and the four corners come down and together under it, the
+        //    middles of the edges following half as far: a four-pointed star closing;
+        // 2. the star's four arms (each two layers, hinged on the line the corners closed
+        //    along) close in pairs, left and right, into the flat square, as the square is
+        //    laid down on the table.
+        // A point of the sheet lies between a crease to a corner and a crease to the middle of
+        // an edge, so far along each: it stays so far along each, wherever the two are.
+        if step.name.starts_with("collapse") {
+            use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, PI};
+            let n = frames.len() - 1;
+            let paper: Vec<[f64; 2]> = model.paper.clone();
+            for (k, frame) in frames.iter_mut().enumerate() {
+                let u = k as f64 / n as f64;
+                let (closing, flattening) = ((u / 0.62).min(1.0), ((u - 0.62) / 0.38).clamp(0.0, 1.0));
+                // how far the creases to the corners, and those to the edges, stand from the line they close along
+                let corner = FRAC_PI_2 * (1.0 - closing);
+                let (a, b) = (corner.cos(), FRAC_1_SQRT_2 * corner.sin());
+                let edge = b.atan2(a) + (FRAC_1_SQRT_2 / (a * a + b * b).sqrt()).min(1.0).acos();
+                // (the corners go down: the line is the downward one)
+                let ray = |polar: f64, around: f64| [polar.sin() * around.cos(), polar.sin() * around.sin(), -polar.cos()];
+                // laid down: turned about the line across the sheet until the corners point toward the reader
+                let lay = -FRAC_PI_2 * flattening;
+                for (v, p) in paper.iter().enumerate() {
+                    let angle = p[1].atan2(p[0]).rem_euclid(2.0 * PI);
+                    let sector = ((angle / FRAC_PI_4).floor() as usize).min(7);
+                    // the sector's two creases: one to a corner (a multiple of 90 degrees), one to an edge
+                    let (c, m) = if sector % 2 == 0 { (sector, sector + 1) } else { (sector + 1, sector) };
+                    let (ca, ma) = (c as f64 * FRAC_PI_4, m as f64 * FRAC_PI_4);
+                    let (c0, m0) = ([ca.cos(), ca.sin()], [ma.cos(), ma.sin()]);
+                    // so far along each (the two are 45 degrees apart on the sheet)
+                    let det = c0[0] * m0[1] - c0[1] * m0[0];
+                    let (along_c, along_m) = ((p[0] * m0[1] - p[1] * m0[0]) / det, (c0[0] * p[1] - c0[1] * p[0]) / det);
+                    // the star's arms close toward the nearer of left and right
+                    let home = if ma.cos() > 0.0 { if ma.sin() > 0.0 { 0.0 } else { 2.0 * PI } } else { PI };
+                    let around = ma + (home - ma) * flattening;
+                    let (cr, mr) = (ray(corner, ca), ray(edge, around));
+                    let q: [f64; 3] = std::array::from_fn(|i| along_c * cr[i] + along_m * mr[i]);
+                    frame[v] = [q[0], q[1] * lay.cos() - q[2] * lay.sin(), q[1] * lay.sin() + q[2] * lay.cos()];
+                }
+            }
+        }
         // a step starts and ends in its flat states exactly
         frames[0] = model.flat(step.from);
         frames[FRAMES] = model.flat(step.to);
