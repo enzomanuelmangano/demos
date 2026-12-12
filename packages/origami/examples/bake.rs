@@ -34,31 +34,73 @@ fn main() {
                 println!("{:>2} {:<30} strain {:.4} -> {:.4}", step.from, step.name, before, strain(&model, &frames));
             }
         }
-        // A reverse fold is played as the point turning over its crease in one piece, the rest
-        // still: the one rigid motion that keeps the crease where it is, so no face is ever
-        // stretched or squeezed flat on the way (a swing in the plane collapses the point's faces
-        // half way, and their layers jump). It turns under the model, the side the camera does
-        // not see: the point ends between the layers, and coming from above it would land on
-        // the layer it has to go under and then sink through it. The model rests on its lowest
-        // point, so it rises as the point swings under it, as if picked up. Solved, the whole
-        // model opens like a book to let the point through, and its layers cut through each other.
-        if let Guess::Reverse { pivot, from, to, .. } = step.guess {
-            let d = { let v = [from[0] + to[0], from[1] + to[1]]; let l = (v[0] * v[0] + v[1] * v[1]).sqrt(); [v[0] / l, v[1] / l] };
+        // An inside reverse fold, as stiff paper makes it. The point is two leaves joined along
+        // its spine, and the fold is a vertex of four creases on that spine: the spine below
+        // the fold, the spine above it (which turns the other way) and the fold's crease on
+        // each leaf. Folded flat at both ends, it has one way between them:
+        // 1. the two leaves open about the spine, like a book, until they are one flat sheet;
+        // 2. the point's spine swings over, in the plane the model lies in, from where it
+        //    pointed to where it will point, and as it goes the leaves close again behind it,
+        //    with the point between them. For the spine swung by psi, the leaves stand open by
+        //    alpha with cos alpha = tan(psi / 2) / tan(beta), beta the angle from the spine
+        //    to the crease.
+        // The leaves are whole halves of the model: everything on the point's side of the
+        // spine, the front half one way and the back half the other (every crease that joins
+        // them lies on the spine, so nothing tears). The head is the one exception: the neck
+        // it is folded on runs into the body, so only its far end opens, and it twists a
+        // little along its length.
+        // Solved by the springs instead, the layers cut through each other on the way.
+        if let Guess::Reverse { pivot, from, to, front } = step.guess {
+            let unit2 = |v: [f64; 2]| { let l = (v[0] * v[0] + v[1] * v[1]).sqrt(); [v[0] / l, v[1] / l] };
+            let (f, t) = (unit2(from), unit2(to));
+            let d0 = unit2([f[0] + t[0], f[1] + t[1]]);
+            let beta = (f[0] * d0[0] + f[1] * d0[1]).clamp(-1.0, 1.0).acos();
+            // across the spine, toward the point's side
+            let side = (f[0] * d0[1] - f[1] * d0[0]).signum();
+            let n = [-f[1] * side, f[0] * side];
+            let (dn, df) = (d0[0] * n[0] + d0[1] * n[1], d0[0] * f[0] + d0[1] * f[1]);
             let (start, end) = (model.flat(step.from), model.flat(step.to));
+            let head = step.name.contains("head");
+            // each vertex: whether a face of the front half has it, and (for the head) of the neck
+            let (mut in_front, mut in_neck) = (vec![false; start.len()], vec![false; start.len()]);
+            for (ti, tri) in model.tris.iter().enumerate() {
+                let tags = model.tags[model.tri_face[ti] as usize];
+                for &v in tri {
+                    in_front[v as usize] |= tags & front != 0;
+                    in_neck[v as usize] |= tags & origami::crane::NECK != 0;
+                }
+            }
+            let opens = (FRAMES as f64 * 0.38).round();
             for (k, frame) in frames.iter_mut().enumerate() {
-                // (linear: the demo eases the step as it plays it)
-                let turn = std::f64::consts::PI * k as f64 / FRAMES as f64;
+                // (linear in each part: the demo eases the step as it plays it)
+                let k = k as f64;
+                let (alpha, psi) = if k <= opens {
+                    (std::f64::consts::FRAC_PI_2 * k / opens, 0.0)
+                } else {
+                    // (the leaves close evenly, and the swing follows from them: the point
+                    // goes most of its way at once, then the model closes on it)
+                    let u = (k - opens) / (FRAMES as f64 - opens);
+                    let alpha = std::f64::consts::FRAC_PI_2 * (1.0 - u);
+                    (alpha, 2.0 * (alpha.cos() * beta.tan()).atan())
+                };
                 for v in 0..start.len() {
                     let (p, q) = (start[v], end[v]);
-                    frame[v] = p;
-                    if ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt() < 1e-9 {
-                        continue;
-                    }
                     let rel = [p[0] - pivot[0], p[1] - pivot[1]];
-                    let along = rel[0] * d[0] + rel[1] * d[1];
-                    let off = [rel[0] - along * d[0], rel[1] - along * d[1]];
-                    let far = (off[0] * off[0] + off[1] * off[1]).sqrt();
-                    frame[v] = [pivot[0] + along * d[0] + off[0] * turn.cos(), pivot[1] + along * d[1] + off[1] * turn.cos(), -far * turn.sin()];
+                    let (along, across) = (rel[0] * f[0] + rel[1] * f[1], rel[0] * n[0] + rel[1] * n[1]);
+                    let up = if in_front[v] { 1.0 } else { -1.0 };
+                    frame[v] = p;
+                    if ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt() >= 1e-9 {
+                        // the point: so far along its spine and so far along the crease
+                        let c = across / dn;
+                        let a = along - c * df;
+                        let s = [f[0] * psi.cos() + n[0] * psi.sin(), f[1] * psi.cos() + n[1] * psi.sin()];
+                        let d = [f[0] * df + n[0] * dn * alpha.cos(), f[1] * df + n[1] * dn * alpha.cos()];
+                        frame[v] = [pivot[0] + a * s[0] + c * d[0], pivot[1] + a * s[1] + c * d[1], up * c * dn * alpha.sin()];
+                    } else if across > 1e-9 && (!head || in_neck[v]) {
+                        // a leaf: turned about the spine
+                        let open = alpha * if head { ((along + 0.6) / 0.45).clamp(0.0, 1.0) } else { 1.0 };
+                        frame[v] = [pivot[0] + along * f[0] + across * open.cos() * n[0], pivot[1] + along * f[1] + across * open.cos() * n[1], up * across * open.sin()];
+                    }
                 }
             }
         }

@@ -11,8 +11,7 @@ use DemoEnv, demoButtonRow, concentricInset from "../env.contract"
 fn part(caption: string, i: number): string = match caption.split("|").at(i) { case some(v) => v, case none => "" }
 fn num(s: string): number = match parseNumber(s) { case some(n) => n, case none => 0 }
 
-// The acts are 27 (26 of folding and the flight), between 28 resting points; the surface draws a dot for each rest (its paginator).
-fn acts(): number = 27
+// The surface says how many acts there are (the folds, the turns of the paper and the flight) and draws a dot for each resting point.
 
 // How tall the page's words are at the top, and its controls at the bottom (the invisible list).
 fn wordsHeight(): number = 152
@@ -75,7 +74,7 @@ component OrigamiCrane
   props
     env: DemoEnv
   // What the paper says about the act it is in: "act|acts|part|title|how", from the surface.
-  state caption = "0|27|Creases|Fold corner to corner|Bring one corner onto the opposite one, folding on the pencilled line. Press the fold flat."
+  state caption = "0|37||Fold corner to corner|Bring one corner onto the opposite one, folding on the pencilled line. Press the fold flat."
   // Which way the words last changed: 1 on, -1 back.
   state heading = 1
   // The resting point the paper is asked to go to: 0 is the flat square, 26 the finished crane.
@@ -85,6 +84,8 @@ component OrigamiCrane
   // Whether the words are being written out now (their blurred copies are drawn only then).
   state fresh = true
   derive act = num(part(caption, 0))
+  // How many acts there are in all, as the surface counts them (the last is the flight).
+  derive acts = num(part(caption, 1))
   // How many times each arrow has been pressed: all the page tells the paper (the surface keeps
   // the place, and says back which resting point it is going to, in `step`).
   state nexts = 0
@@ -120,13 +121,13 @@ component OrigamiCrane
         animation="craneCaption 1100ms cubic-bezier(0.19, 1, 0.22, 1) 250ms both"
         // which act of how many: its digits roll as it changes, on when the fold goes on and back
         // when it goes back (`rolling-count`, modules/apple/Demos.swift)
-        if act < acts()
+        if act < acts
           if not env.web
-            rolling-count count=`${act + 1} of ${acts()}` family="Allo-Medium" points="12" tint="#8e8d8a" tracking="0.4"
+            rolling-count count=`${act + 1} of ${acts}` family="Allo-Medium" points="12" tint="#8e8d8a" tracking="0.4"
               anchor="top-leading" down=(heading < 0 ? "true" : "false") seconds="0.35"
               position="absolute" left=0 top=0 width=140 height=16 pointer-events="none"
           if env.web
-            text `${act + 1} of ${acts()}` position="absolute" left=0 top=0 font-size=12 font-family="Allo-Medium" line-height="14px"
+            text `${act + 1} of ${acts}` position="absolute" left=0 top=0 font-size=12 font-family="Allo-Medium" line-height="14px"
               letter-spacing="0.4px" color="rgba(30, 28, 24, 0.45)" font-variant-numeric="tabular-nums"
         // the act's name and what to do: on iOS a native view writes them out glyph by glyph, each
         // coming into focus (modules/apple/StreamText.swift)
@@ -180,7 +181,7 @@ component OrigamiCrane
                   -exact-exit-animation="craneHintOut 220ms ease-in both"
             text "Drag the paper to turn it · pinch to zoom" font-size=11 font-family="Allo-Regular" line-height="14px"
               color="rgba(30, 28, 24, 0.4)" text-align="center"
-          view width=48 height=48 pointer-events="auto" opacity=(step < acts() ? 1 : 0.35)
+          view width=48 height=48 pointer-events="auto" opacity=(step < acts ? 1 : 0.35)
             transition="opacity 400ms cubic-bezier(0.19, 1, 0.22, 1)"
             // the same SwiftUI glass button as the demo screen's close and info (modules/apple/Demos.swift)
             if not env.web

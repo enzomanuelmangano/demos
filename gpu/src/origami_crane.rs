@@ -204,6 +204,8 @@ struct Gpu {
     generation: u32,
     size: (u32, u32),
     pipeline: wgpu::RenderPipeline,
+    /// The same, without writing depth: for what is drawn over the paper and the table.
+    overlay: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
     bind: wgpu::BindGroup,
     mesh: wgpu::Buffer,
@@ -253,37 +255,50 @@ fn camera(view: &View, target: [f32; 3], reach: f32, aspect: f32, shift: f32) ->
     (mul(&proj, &look), eye)
 }
 
-/// What the page tells the reader to do in an act: the part of the fold it belongs to, the
-/// act's name, and the instruction (what the hands do, and what the paper should look like after).
-fn words(act: Act) -> (&'static str, &'static str, &'static str) {
-    match act {
-        Act::Turn(4) => ("Creases", "Turn the paper over", "Flip the sheet so its white side faces up. The next two creases are made from this side."),
-        Act::Turn(9) => ("Bird base", "Turn the square over", "Flip the square to work on its other face."),
-        Act::Turn(10) => ("Bird base", "Turn it over", "Flip the model to repeat the same fold on the back."),
-        Act::Turn(11) => ("Narrowing", "Turn it over", "Flip the model back to its front."),
-        Act::Turn(13) => ("Narrowing", "Turn it over", "Flip the model to narrow the back the same way."),
-        Act::Turn(_) => ("Shaping", "Turn it over", "Flip it back. The two thin points at the bottom become the neck and the tail."),
-        Act::Fold(0) => ("Creases", "Fold corner to corner", "Bring one corner onto the opposite one, folding on the pencilled line. Press the fold flat."),
-        Act::Fold(1) => ("Creases", "Unfold", "Open the sheet flat again. You only needed the crease."),
-        Act::Fold(2) => ("Creases", "Fold the other diagonal", "Now join the other two corners on the pencilled line, and press flat."),
-        Act::Fold(3) => ("Creases", "Unfold", "Open it flat. You should see two creases crossing in the middle."),
-        Act::Fold(4) => ("Creases", "Fold edge to edge", "Fold the sheet in half, one edge onto the opposite edge, and press flat."),
-        Act::Fold(5) => ("Creases", "Unfold", "Open it flat again."),
-        Act::Fold(6) => ("Creases", "Fold in half the other way", "Fold in half once more, this time joining the other two edges."),
-        Act::Fold(7) => ("Creases", "Unfold", "Open it flat. Four creases should now cross in the middle, like a star."),
-        Act::Fold(8) => ("Square base", "Collapse into a square", "Bring three corners down onto the fourth. The creases fold the sides in by themselves, and the sheet closes into a small square."),
-        Act::Fold(9) => ("Bird base", "Petal fold the front", "Lift the open corner of the top layer all the way up, along the pencilled lines. Press its two sides in to the middle until it lies flat."),
-        Act::Fold(10) => ("Bird base", "Petal fold the back", "Do the same here: lift the corner up, let the sides come in, press flat. Both faces are now long diamonds."),
-        Act::Fold(11) => ("Narrowing", "Narrow the left side", "Fold the lower left edge of the top layer in to the centre line."),
-        Act::Fold(12) => ("Narrowing", "Narrow the right side", "Fold the lower right edge in to meet it. The bottom is now a thin point."),
-        Act::Fold(13) => ("Narrowing", "Narrow one side", "Fold one lower edge of this face in to the centre line, as you did on the front."),
-        Act::Fold(14) => ("Narrowing", "Narrow the other side", "Fold the other lower edge in to meet it."),
-        Act::Fold(15) => ("Shaping", "Raise the neck", "Open one thin point slightly, swing it up and outward between the layers, then press it flat."),
-        Act::Fold(16) => ("Shaping", "Raise the tail", "Do the same with the other point, on the opposite side."),
-        Act::Fold(17) => ("Shaping", "Fold the head", "Pinch the tip of the neck and push it down between its two layers. That is the beak."),
-        Act::Stand => ("Crane", "Pick it up", "Lift the model and hold it by the base of its body."),
-        Act::Fly => ("Crane", "Let it fly", "Hold it under the wings and pull the tail gently: the wings beat. Now you can look at it from below, too."),
-        Act::Fold(_) => ("Crane", "Pull the wings down", "Pull the two wings gently down and apart until they are level. The body opens and rounds out."),
+/// What the page tells the reader to do in an act: its name and the instruction (what the hands
+/// do, and what the paper should look like after). `name` is the name of the act's step in the
+/// crane's sequence (`origami::crane`); a turn of the paper is told by the step it comes before.
+fn words(act: Act, name: &str) -> (&'static str, &'static str) {
+    match (act, name) {
+        (Act::Fly, _) => ("Let it fly", "Hold it under the wings and pull the tail gently: the wings beat. Now you can look at it from below, too."),
+        (Act::Stand, _) => ("Pick it up", "Lift the model and hold it by the base of its body."),
+        (Act::Turn(_), "fold edge to edge") => ("Turn the paper over", "Flip the sheet so its white side faces up. The next two creases are made from this side."),
+        (Act::Turn(_), "crease the front, left edge") => ("Turn the square over", "Flip the square to work on its other face."),
+        (Act::Turn(_), "crease the back, left edge") => ("Turn it over", "Flip the model. The same five folds and the petal fold are made on the back."),
+        (Act::Turn(_), "narrow the front, left edge") => ("Turn it over", "Flip the model back to its front."),
+        (Act::Turn(_), "narrow the back, left edge") => ("Turn it over", "Flip the model to narrow the back the same way."),
+        (Act::Turn(_), _) => ("Turn it over", "Flip it back. The two thin points at the bottom become the neck and the tail."),
+        (_, "fold corner to corner") => ("Fold corner to corner", "Bring one corner onto the opposite one, folding on the pencilled line. Press the fold flat."),
+        (_, "fold the other diagonal") => ("Fold the other diagonal", "Now join the other two corners on the pencilled line, and press flat."),
+        (_, "fold edge to edge") => ("Fold edge to edge", "Fold the sheet in half, one edge onto the opposite edge, and press flat."),
+        (_, "fold the other way") => ("Fold in half the other way", "Fold in half once more, this time joining the other two edges."),
+        (Act::Fold(1), _) => ("Unfold", "Open the sheet flat again. You only needed the crease."),
+        (Act::Fold(3), _) => ("Unfold", "Open it flat. You should see two creases crossing in the middle."),
+        (Act::Fold(5), _) => ("Unfold", "Open it flat again."),
+        (Act::Fold(7), _) => ("Unfold", "Open it flat. Four creases should now cross in the middle, like a star."),
+        (_, "collapse into the square base") => ("Collapse into a square", "Bring three corners down onto the fourth. The creases fold the sides in by themselves, and the sheet closes into a small square."),
+        // the petal fold, prepared: three creases first, then the fold on them
+        (_, "crease the front, left edge") => ("Fold the left edge in", "The petal fold needs three creases first. Take the lower left edge of the top flap and fold it to the centre line."),
+        (_, "crease the front, right edge") => ("Fold the right edge in", "Do the same with the lower right edge. The two meet in the middle, like a kite."),
+        (_, "crease the front, top corner") => ("Fold the top down", "Fold the top corner down over the two flaps, along their upper edges. Crease it well."),
+        (_, "open the front, top corner") => ("Lift the top back", "Unfold the top corner. It was only there to make the crease."),
+        (_, "open the front, edges") => ("Open the two edges", "Unfold both side flaps. You now have three creases on the square: the next fold follows them."),
+        (_, "petal fold the front") => ("Petal fold", "Lift the bottom corner of the top layer up, hinging on the crease across. The two sides swing in on the slanted creases and meet in the middle. Press flat."),
+        (_, "crease the back, left edge") => ("Fold the left edge in", "As on the front: the lower left edge of the top flap to the centre line."),
+        (_, "crease the back, right edge") => ("Fold the right edge in", "And the lower right edge, to meet it."),
+        (_, "crease the back, top corner") => ("Fold the top down", "The top corner down over the two flaps. Crease it well."),
+        (_, "open the back, top corner") => ("Lift the top back", "Unfold the top corner."),
+        (_, "open the back, edges") => ("Open the two edges", "Unfold both side flaps: three creases again."),
+        (_, "petal fold the back") => ("Petal fold", "Lift the bottom corner up on the crease across, let the sides swing in, press flat. Both faces are now long diamonds."),
+        (_, "narrow the front, left edge") => ("Narrow the left side", "Fold the lower left edge of the top layer in to the centre line."),
+        (_, "narrow the front, right edge") => ("Narrow the right side", "Fold the lower right edge in to meet it. The bottom is now a thin point."),
+        (_, "narrow the back, left edge") => ("Narrow one side", "Fold one lower edge of this face in to the centre line, as you did on the front."),
+        (_, "narrow the back, right edge") => ("Narrow the other side", "Fold the other lower edge in to meet it."),
+        (_, "reverse fold the neck") => ("Raise the neck", "An inside reverse fold. Open the left side of the model like a page, swing the thin point up between the two halves, and close the model on it."),
+        (_, "reverse fold the tail") => ("Raise the tail", "The same on the right: open that side, swing the other point up between the halves, close."),
+        (_, "reverse fold the head") => ("Fold the head", "Open the end of the neck, push its tip down between the two layers, and close it. That is the beak."),
+        (_, "fold the wings down") => ("Pull the wings down", "Pull the two wings gently down and apart until they are level. The body opens and rounds out."),
+        _ => ("Fold", "Fold on the pencilled line and press flat."),
     }
 }
 
@@ -435,9 +450,17 @@ impl OrigamiCrane {
                     Act::Turn(_) | Act::Stand => Some("impact-soft"),
                     Act::Fly => None,
                     Act::Fold(step) if step + 1 == last => Some("success"),
-                    Act::Fold(8..=10) => Some("impact-medium"),
-                    Act::Fold(step) if step < 8 && step % 2 == 1 => Some("impact-soft"),
-                    Act::Fold(_) => Some("impact-light"),
+                    Act::Fold(step) => {
+                        let name = self.scene.as_ref().map_or("", |s| s.crane.steps[step].name);
+                        // the whole sheet moving is heavier; paper opened again is soft
+                        if name.starts_with("collapse") || name.starts_with("petal") {
+                            Some("impact-medium")
+                        } else if name.starts_with("open") {
+                            Some("impact-soft")
+                        } else {
+                            Some("impact-light")
+                        }
+                    }
                 }
             };
             if let Some(kind) = kind {
@@ -485,12 +508,16 @@ impl OrigamiCrane {
             return;
         }
         {
-            let (part, title, how) = if act == acts {
-                ("Orizuru", "Your paper crane", "Done. Drag it to look from every side, or slide back to redo any step.")
+            let (title, how) = if act == acts {
+                ("Your paper crane", "Done. Drag it to look from every side, or slide back to redo any step.")
             } else {
-                words(self.plan[act].2)
+                let name = match self.plan[act].2 {
+                    Act::Turn(step) | Act::Fold(step) => self.scene.as_ref().map_or("", |s| s.crane.steps[step].name),
+                    _ => "",
+                };
+                words(self.plan[act].2, name)
             };
-            self.posted.push(format!("step:{act}|{acts}|{part}|{title}|{how}"));
+            self.posted.push(format!("step:{act}|{acts}||{title}|{how}"));
             self.writing = true;
             self.written_ms = None;
         }
@@ -845,12 +872,14 @@ impl Surface for OrigamiCrane {
         for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             self.vertices.extend_from_slice(&[centre[0] + x * far, centre[1] + y * far, under, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1e3, 1e3, 1e3, 1e3, 1e3, 1e3, 1e3, 1e3]);
         }
+        // the shade under the layers' edges: over the paper and the table, and not in the light's view
+        if view.live == 0 {
+            self.vertices.extend_from_slice(&scene.rim);
+        }
         // the paginator, over everything
-        let before = self.vertices.len();
         if !self.lab {
             self.dots(frame.scale);
         }
-        let marks = ((self.vertices.len() - before) / STRIDE) as u32;
         let gpu = self.gpu.as_mut().unwrap();
         let bytes: &[u8] = bytes_of(&self.vertices);
         if gpu.capacity < bytes.len() as u64 {
@@ -912,7 +941,9 @@ impl Surface for OrigamiCrane {
         pass.set_pipeline(&gpu.pipeline);
         pass.set_bind_group(0, &gpu.bind, &[]);
         pass.set_vertex_buffer(0, gpu.mesh.slice(0..bytes.len() as u64));
-        pass.draw(0..paper + 6 + marks, 0..1);
+        pass.draw(0..paper + 6, 0..1);
+        pass.set_pipeline(&gpu.overlay);
+        pass.draw(paper + 6..(self.vertices.len() / STRIDE) as u32, 0..1);
         drop(pass);
         view.auto || moving || view.live > 0
     }
@@ -1013,7 +1044,10 @@ fn build(device: &wgpu::Device, format: wgpu::TextureFormat, generation: u32, si
         multiview_mask: None,
         cache: None,
     });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    // (twice: the paper and the table write their depth; what is drawn over them, the shade
+    // under the layers' edges and the paginator, is tested against it and leaves it alone, so
+    // one clear strip cannot hide the next)
+    let make = |write: bool| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("origami crane"),
         layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("origami crane"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 })),
         vertex: wgpu::VertexState {
@@ -1024,11 +1058,12 @@ fn build(device: &wgpu::Device, format: wgpu::TextureFormat, generation: u32, si
         },
         fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some(entry::FS), targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })], compilation_options: Default::default() }),
         primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
-        depth_stencil: Some(wgpu::DepthStencilState { format: DEPTH, depth_write_enabled: Some(true), depth_compare: Some(wgpu::CompareFunction::Less), stencil: Default::default(), bias: Default::default() }),
+        depth_stencil: Some(wgpu::DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(wgpu::CompareFunction::Less), stencil: Default::default(), bias: Default::default() }),
         multisample: wgpu::MultisampleState { count: SAMPLES, mask: !0, alpha_to_coverage_enabled: false },
         multiview_mask: None,
         cache: None,
     });
+    let (pipeline, overlay) = (make(true), make(false));
     let layer = |label: &str, format: wgpu::TextureFormat| {
         device
             .create_texture(&wgpu::TextureDescriptor {
@@ -1045,7 +1080,7 @@ fn build(device: &wgpu::Device, format: wgpu::TextureFormat, generation: u32, si
     };
     let capacity = 1 << 16;
     let mesh = device.create_buffer(&wgpu::BufferDescriptor { label: Some("origami crane mesh"), size: capacity, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-    Gpu { format, generation, size, pipeline, uniforms, bind, mesh, capacity, color: layer("origami crane colour", format), depth: layer("origami crane depth", DEPTH), shadow, shadow_pipeline, shadow_bind }
+    Gpu { format, generation, size, pipeline, overlay, uniforms, bind, mesh, capacity, color: layer("origami crane colour", format), depth: layer("origami crane depth", DEPTH), shadow, shadow_pipeline, shadow_bind }
 }
 
 #[cfg(test)]

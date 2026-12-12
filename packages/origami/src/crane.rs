@@ -89,10 +89,12 @@ pub fn crane(shape: Shape) -> Crane {
     let mut steps: Vec<Step> = Vec::new();
     let all = |_: &Face| true;
     s.record();
-    let mark = |s: &mut Sheet, steps: &mut Vec<Step>, name: &'static str| {
+    // (`back`: the step is folded with the paper turned over, on its other side)
+    let mark_side = |s: &mut Sheet, steps: &mut Vec<Step>, name: &'static str, back: bool| {
         s.record();
-        steps.push(Step { name, from: s.states - 2, to: s.states - 1, guess: Guess::Tree, back: false });
+        steps.push(Step { name, from: s.states - 2, to: s.states - 1, guess: Guess::Tree, back });
     };
+    let mark = |s: &mut Sheet, steps: &mut Vec<Step>, name: &'static str| mark_side(s, steps, name, false);
 
     // the four creases of the preliminary base: diagonals as valleys, then the other two from
     // the other side
@@ -105,9 +107,9 @@ pub fn crane(shape: Shape) -> Crane {
     for (a, b, side, mountain, name, open) in creases {
         let flat = s.states - 1;
         s.fold(&Fold { a, b, side, through: &all, piece: &all, mountain, tag: 0 });
-        mark(&mut s, &mut steps, name);
+        mark_side(&mut s, &mut steps, name, mountain);
         s.restore(flat);
-        mark(&mut s, &mut steps, open);
+        mark_side(&mut s, &mut steps, open, mountain);
     }
     for f in &mut s.faces {
         f.tags = tri(f);
@@ -126,15 +128,36 @@ pub fn crane(shape: Shape) -> Crane {
         f.iso = iso;
         f.key = key;
     }
-    mark(&mut s, &mut steps, "collapse into the square base");
+    mark_side(&mut s, &mut steps, "collapse into the square base", true);
 
     let (kl, kr, b, b2): (V2, V2, V2, V2) = ([-k, -k], [k, -k], [0.0, -2.0], [0.0, 2.0 - 2.0 * k]);
     let (ll, rr): (V2, V2) = ([-1.0, 1.0 - 2.0 * k], [1.0, 1.0 - 2.0 * k]);
-    // a petal fold is three reflections: the front layer up, its sides in, the layer behind in
-    for (group, tag, mountain, left, right, name) in [
-        (0b11u32, PETAL_F, false, (1u32, 1u32 << 7), (2u32, 4u32), "petal fold the front"),
-        (0b11_0000, PETAL_B, true, (1 << 5, 1 << 6), (1 << 4, 1 << 3), "petal fold the back"),
+    // A petal fold is three reflections: the front layer up, its sides in, the layer behind in.
+    // It is made on creases put in first, as it is taught: the two lower edges of the flap are
+    // folded to the centre line (each is two layers, the front one and the one behind it), the
+    // top corner is folded down over them, and all three are opened again. The back is folded
+    // with the paper turned over, where the sheet's right is on the left.
+    let top: V2 = [0.0, 0.0];
+    for (group, tag, mountain, left, right, names) in [
+        (0b11u32, PETAL_F, false, (1u32, 1u32 << 7), (2u32, 4u32), ["crease the front, left edge", "crease the front, right edge", "crease the front, top corner", "open the front, top corner", "open the front, edges", "petal fold the front"]),
+        (0b11_0000, PETAL_B, true, (1 << 5, 1 << 6), (1 << 4, 1 << 3), ["crease the back, left edge", "crease the back, right edge", "crease the back, top corner", "open the back, top corner", "open the back, edges", "petal fold the back"]),
     ] {
+        let base = s.states - 1;
+        let sides = [(left, kl, [-1.0, -1.0]), (right, kr, [1.0, -1.0])];
+        let order = if mountain { [1, 0] } else { [0, 1] };
+        for (n, &i) in order.iter().enumerate() {
+            let (tris, k_pt, corner): ((u32, u32), V2, V2) = sides[i];
+            let flap = move |f: &Face| f.tags & (tris.0 | tris.1) != 0;
+            s.fold(&Fold { a: b, b: k_pt, side: corner, through: &flap, piece: &all, mountain, tag: 0 });
+            mark_side(&mut s, &mut steps, names[n], mountain);
+        }
+        let creased = s.states - 1;
+        s.fold(&Fold { a: kl, b: kr, side: top, through: &all, piece: &all, mountain, tag: 0 });
+        mark_side(&mut s, &mut steps, names[2], mountain);
+        s.restore(creased);
+        mark_side(&mut s, &mut steps, names[3], mountain);
+        s.restore(base);
+        mark_side(&mut s, &mut steps, names[4], mountain);
         let lower = move |f: &Face| f.tags & group != 0;
         s.fold(&Fold { a: kl, b: kr, side: b, through: &lower, piece: &all, mountain, tag });
         for (side_tris, k_pt, flipped, low) in [(left, kl, ll, [-1.0, -1.0]), (right, kr, rr, [1.0, -1.0])] {
@@ -143,7 +166,7 @@ pub fn crane(shape: Shape) -> Crane {
             let behind = move |f: &Face| f.tags & side_tris.1 != 0;
             s.fold(&Fold { a: k_pt, b, side: low, through: &behind, piece: &all, mountain, tag: 0 });
         }
-        mark(&mut s, &mut steps, name);
+        mark_side(&mut s, &mut steps, names[5], mountain);
     }
 
     // narrow the legs: the lower edges of the front, then of the back, to the centre
@@ -157,7 +180,7 @@ pub fn crane(shape: Shape) -> Crane {
             let d = unit(add(unit(sub(k_pt, b)), [0.0, 1.0]));
             let layers = move |f: &Face| f.tags & group != 0;
             s.fold(&Fold { a: b, b: add(b, d), side: k_pt, through: &layers, piece: &all, mountain, tag: 0 });
-            mark(&mut s, &mut steps, name);
+            mark_side(&mut s, &mut steps, name, mountain);
         }
     }
 
@@ -193,10 +216,6 @@ pub fn crane(shape: Shape) -> Crane {
         s.fold(&Fold { a: wl, b: wr, side: [0.0, 1.0], through: &flap, piece: &all, mountain, tag: 0 });
     }
     mark(&mut s, &mut steps, "fold the wings down");
-    // the book folds, the collapse, and each second half of a symmetric pair are made on the back
-    for i in [4, 5, 6, 7, 8, 10, 13, 14] {
-        steps[i].back = true;
-    }
 
     Crane { sheet: s, steps }
 }

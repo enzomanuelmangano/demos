@@ -184,6 +184,11 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
         if (u.canvas.w > 0.5) { ink = pow(ink, vec3<f32>(2.2)); }
         return vec4<f32>(ink, a);
     }
+    if (i.paper.w < 0.5 && i.crease.y > 150.0 && i.crease.y < 250.0) {
+        // the shade under a layer's edge: dark at the edge, gone at its far side
+        let a = i.crease.z * i.crease.z * 0.2;
+        return vec4<f32>(vec3<f32>(0.015, 0.012, 0.012), a);
+    }
     if (u.light.w > 0.5) { return vec4<f32>(i.paper.w, i.paper.z, fract(i.crease.x), 1.0); }
     if (i.paper.w > 0.5) {
         // the table: a white drawing sheet, ruled in fine ink. The rules run along the paper's

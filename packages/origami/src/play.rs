@@ -9,6 +9,8 @@ use crate::mesh::Model;
 const PUFF: f64 = 0.11;
 
 pub const TURN: f64 = 0.3;
+/// How wide the shade under a layer's edge is, model units.
+const RIM: f64 = 0.065;
 /// The share of the last step's motion that stands the crane up, before its wings come down.
 pub const STAND: f64 = 0.2;
 
@@ -38,6 +40,9 @@ pub struct Posed {
     pub t: f64,
     /// Which way the stack's up points, turned and stood as the pose is.
     pub up: [f32; 3],
+    /// How far the paper is from lying still and flat on the table: 0 at rest between two
+    /// steps, 1 while it is folding, being turned over, or off the table.
+    pub astir: f64,
 }
 
 pub struct Scene {
@@ -58,6 +63,13 @@ pub struct Scene {
     pub puff: Vec<f32>,
     /// Seconds each step takes to play (`durations`), when the bake carries them.
     pub pace: Vec<f64>,
+    /// The edges of the faces: for each, its triangle and which of the triangle's sides it is.
+    /// Along them a layer's edge shades the layers under it (`vertices` fills `rim`).
+    pub edges: Vec<(u32, u8)>,
+    /// The shade under the edges of the layers, as triangles after the last `vertices`: drawn
+    /// over the paper and the table. Paper has no thickness here, and a flap folded onto the
+    /// rest, the same colour as the rest, would be only a line: the shade says what lies on what.
+    pub rim: Vec<f32>,
     /// The crane's back: pairs of vertices (one of the front half, one of the back) along the
     /// crease the wings fold on, in order along it. The two halves of the body part there as it
     /// fills out, and a strip between them closes the gap (`vertices`): without it one looks
@@ -85,6 +97,11 @@ impl Scene {
         // space between two sheets: the layers of the stack that stays would slide over each
         // other and show through. So it is held exactly where the step finds it.
         for (step, frames) in crane.steps.iter().zip(&mut baked) {
+            // (not in a reverse fold: there the paper that ends where it began opens like a
+            // book on the way, and its motion is made exactly, not solved)
+            if matches!(step.guess, crate::sim::Guess::Reverse { .. }) {
+                continue;
+            }
             let mut stays = vec![false; model.paper.len()];
             for (tri, &face) in model.tris.iter().zip(&model.tri_face) {
                 if model.iso[step.from][face as usize].near(&model.iso[step.to][face as usize]) {
@@ -156,7 +173,21 @@ impl Scene {
         let (front, behind) = (along(true), along(false));
         // (each vertex of the front with the one of the back at the same place along the crease)
         let back = front.iter().filter_map(|&f| behind.iter().copied().find(|&b| (flat[b as usize][0] - flat[f as usize][0]).abs() < 1e-6).map(|b| (f, b))).collect();
-        Scene { crane, model, baked, crease, born, fit: ([0.0; 3], 1.0), puff, pace, back, flap: 0.0 }
+        // a side of a triangle is an edge of its face when no other triangle of that face has it
+        // (an edge two faces share, a crease, is kept once: folded flat, both would shade the
+        // same place; open, either lies hidden under the other face)
+        let mut edges = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for (ti, tri) in model.tris.iter().enumerate() {
+            for k in 0..3u8 {
+                let (a, b) = (tri[k as usize], tri[(k as usize + 1) % 3]);
+                let shared = model.tris.iter().enumerate().any(|(tj, other)| tj != ti && model.tri_face[tj] == model.tri_face[ti] && other.contains(&a) && other.contains(&b));
+                if !shared && seen.insert((a.min(b), a.max(b))) {
+                    edges.push((ti as u32, k));
+                }
+            }
+        }
+        Scene { crane, model, baked, crease, born, fit: ([0.0; 3], 1.0), puff, pace, edges, rim: Vec::new(), back, flap: 0.0 }
     }
 
     /// Seconds each step takes to play: a beat, plus time for how far the paper travels and
@@ -289,13 +320,15 @@ impl Scene {
         let (a, b) = (reach(&pose(&frames[0])), if step + 1 == steps { reach(&x) } else { reach(&pose(&frames[FRAMES])) });
         let e = if last { smooth((t / 0.5).min(1.0)) as f32 } else { eased as f32 };
         self.fit = ([a.0[0] + (b.0[0] - a.0[0]) * e, a.0[1] + (b.0[1] - a.0[1]) * e, a.0[2] + (b.0[2] - a.0[2]) * e], a.1 + (b.1 - a.1) * e);
-        Posed { x, step, eased, t, up: [st, -ct * ss, ct * cs] }
+        let near = |v: f64| smooth((v.min(1.0 - v) / 0.07).clamp(0.0, 1.0));
+        let astir = if last || lift > 0.0 { 1.0 } else { near(t.clamp(0.0, 1.0)).max(near(turn)) };
+        Posed { x, step, eased, t, up: [st, -ct * ss, ct * cs], astir }
     }
 
     /// The mesh at `at`, as vertex floats (three vertices per triangle).
     /// Returns the time on the states' clock (state `n` is reached at `n`).
     pub fn vertices(&mut self, at: f64, gap: f64, lift: f32, out: &mut Vec<f32>) -> f32 {
-        let Posed { mut x, step, eased, t, .. } = self.posed(at, lift);
+        let Posed { mut x, step, eased, t, astir, .. } = self.posed(at, lift);
         let (from, to) = (self.crane.steps[step].from, self.crane.steps[step].to);
         let m = &self.model;
         // paper has thickness: every face moves along its normal by its level in the stack, and
@@ -358,6 +391,51 @@ impl Scene {
             emit([qa, pa, pb], [m.paper[q], m.paper[p], m.paper[p]], shade, spine);
             emit([qa, pb, qb], [m.paper[q], m.paper[p], m.paper[q]], shade, spine);
         }
+        // The shade under the layers' edges, while the paper lies still: from each edge of a
+        // face a narrow strip goes outward in the face's plane, just under it, dark at the edge
+        // and clear at its far side. Under the face's own neighbours it is hidden (they lie
+        // over it); past a folded or a cut edge it falls on the layers below, or on the table.
+        // (marked for the shader by a crease distance of 200, its strength in the third)
+        let mut rim = std::mem::take(&mut self.rim);
+        rim.clear();
+        let still = (1.0 - astir) as f32;
+        if still > 0.004 {
+            let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            let (wide, under) = (RIM as f32, (gap * 0.5) as f32);
+            // (where the edges of several layers lie on each other, in a stack, only the top
+            // one shades: one shade, not as many as there are layers)
+            let mut top: std::collections::HashMap<[i32; 4], (f32, u32, u8)> = std::collections::HashMap::new();
+            for &(ti, k) in &self.edges {
+                let tri = m.tris[ti as usize];
+                let l = lift[m.tri_face[ti as usize] as usize];
+                let (pa, pb) = (add(x[tri[k as usize] as usize], l), add(x[tri[(k as usize + 1) % 3] as usize], l));
+                let grid = |v: f32| (v * 500.0).round() as i32;
+                let (ka, kb) = ([grid(pa[0]), grid(pa[1])], [grid(pb[0]), grid(pb[1])]);
+                let key = if ka <= kb { [ka[0], ka[1], kb[0], kb[1]] } else { [kb[0], kb[1], ka[0], ka[1]] };
+                let z = pa[2] + pb[2];
+                let slot = top.entry(key).or_insert((z, ti, k));
+                if z > slot.0 {
+                    *slot = (z, ti, k);
+                }
+            }
+            let mut kept: Vec<(u32, u8)> = top.into_values().map(|(_, ti, k)| (ti, k)).collect();
+            kept.sort_unstable();
+            for &(ti, k) in &kept {
+                let tri = m.tris[ti as usize];
+                let l = lift[m.tri_face[ti as usize] as usize];
+                let p = |i: usize| add(x[tri[i % 3] as usize], l);
+                let (pa, pb, pc) = (p(k as usize), p(k as usize + 1), p(k as usize + 2));
+                let along = unit(sub(pb, pa));
+                let inward = sub(sub(pc, pa), [along[0] * dot(sub(pc, pa), along), along[1] * dot(sub(pc, pa), along), along[2] * dot(sub(pc, pa), along)]);
+                let out = unit([-inward[0], -inward[1], -inward[2]]);
+                let far = |q: [f32; 3]| [q[0] + out[0] * wide, q[1] + out[1] * wide, q[2] + out[2] * wide - under];
+                let near = |q: [f32; 3]| [q[0], q[1], q[2] - under];
+                for (q, shade) in [(near(pa), still), (near(pb), still), (far(pb), 0.0), (near(pa), still), (far(pb), 0.0), (far(pa), 0.0)] {
+                    rim.extend_from_slice(&[q[0], q[1], q[2], 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 100.0, 200.0, shade, 100.0, 1e3, 1e3, 1e3, 1e3]);
+                }
+            }
+        }
+        self.rim = rim;
         // the crane's back: a strip of paper between the two halves of the body, where they
         // have parted (marked for the shader by a crease distance of 300: dyed on both sides)
         if step + 1 == self.crane.steps.len() {
