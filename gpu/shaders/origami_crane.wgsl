@@ -272,14 +272,18 @@ fn fs(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     // (measured from the middle of the line outward, so the dashes are the same on both of
     // its sides, and walk from its middle to its ends)
     let along = abs(i.paper.x * (-gy / len) + i.paper.y * (gx / len));
-    let phase = fract(along / 0.085 - u.eye.w * 0.45);
-    let soft = clamp(pixel / 0.085 * 1.5, vec4<f32>(0.02), vec4<f32>(0.2));
-    let dash = smoothstep(vec4<f32>(0.0), soft, phase) * (vec4<f32>(1.0) - smoothstep(vec4<f32>(0.56), vec4<f32>(0.56) + soft, phase));
-    let stroke = max(vec4<f32>(0.0065), pixel * 0.95);
-    let marks = due * dash * exp(-i.crease * i.crease / (stroke * stroke));
+    // Each dash is a capsule: a stroke two points wide with round ends, its edge one pixel
+    // of antialiasing and nothing softer (a soft line reads as out of focus).
+    let period = 0.11;
+    let run = 0.062;
+    let r = max(vec4<f32>(0.0085), pixel * 0.8);
+    let place = fract(along / period - u.eye.w * 0.4) * period;
+    let past = max(abs(place - vec4<f32>(run * 0.5)) - (vec4<f32>(run * 0.5) - r), vec4<f32>(0.0));
+    let sd = sqrt(past * past + i.crease * i.crease) - r;
+    let marks = due * clamp(vec4<f32>(0.5) - sd / max(pixel, vec4<f32>(1e-6)), vec4<f32>(0.0), vec4<f32>(1.0));
     let mark = max(max(marks.x, marks.y), max(marks.z, marks.w));
     // (chalk on the dyed side, graphite on the white one: either way it stands out)
-    base = mix(base, select(vec3<f32>(0.10, 0.12, 0.19), vec3<f32>(0.96, 0.93, 0.88), front), mark * select(0.72, 0.8, front));
+    base = mix(base, select(vec3<f32>(0.10, 0.12, 0.19), vec3<f32>(0.98, 0.96, 0.92), front), mark * select(0.8, 0.92, front));
 
     let ndl = dot(n, l);
     let towards = i.world + n * 0.006;
