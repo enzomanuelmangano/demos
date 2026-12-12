@@ -457,7 +457,10 @@ impl Scene {
                 emit([pf0, pb1, pb0], [paper(f0), paper(b1), paper(b0)], 0.0, back);
             }
         }
-        (from as f64 + t.min(1.0)) as f32
+        // (the last step makes its crease, the wings', between standing up and half way: by
+        // then it is made, and is not pencilled as a fold still to make while the crane flies)
+        let made = if step + 1 == self.crane.steps.len() { ((t - STAND) / (0.5 - STAND)).clamp(0.0, 1.0) } else { t.min(1.0) };
+        (from as f64 + made) as f32
     }
 }
 
