@@ -28,6 +28,7 @@ const nativeNames: Record<string, string> = {
   'music-tabbar': 'Music tab bar',
   'native-tabbar': 'Native tab bar',
   'rolling-count': 'Rolling count',
+  'stream-text': 'Stream text',
   'mate-haptic': 'Mate haptic',
 };
 // A registration is `"tag": ExactNativeFactory …` or `"tag": native("tag") { … }` (the helper that times
