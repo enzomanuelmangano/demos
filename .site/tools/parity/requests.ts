@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // What a visit asks the host for, counted where the host counts it: every request that leaves the browser, 304s
-// included (the launcher's pictures were two thirds of them, docs/decisions.md D27; a GPU demo's were up to 98 more, D28).
+// included (the launcher's pictures were two thirds of them, docs/decisions.md D27; a GPU demo's were up to 98 more,
+// D28; the site's own pages asked for up to 26 at every visit, D29).
 //   bun tools/parity/requests.ts [http://127.0.0.1:4310] [--pw <dir>] [--list]   (exit 1 on a failure)
 // The origin is a local tools/serve.ts of a composed tree, never the live site: a run is a few hundred requests. They
 // go through a counting proxy started here. Chrome always; --pw <dir> adds Playwright's WebKit (tools/parity/safari.ts
@@ -18,6 +19,9 @@
 //    pieces, each piece with its own file's bytes. The file cut short, or its demo closed on the way and opened again (in
 //    the framed app): it goes on where it was. The file gone, or cut short each time: what it did not give comes from
 //    the pieces' own files. Then Art Gallery opened for real: in Chrome on a software GPU, so in CI too.
+// 7. The site's own pages, a page of each kind scrolled to its end: every picture drawn, and no more asked for than its
+//    budget; then again in the same tab. The covers' file gone, or cut short halfway: every cover is drawn all the same,
+//    what the file did not give from the covers' own files.
 // --list prints the requests of each step.
 import { join } from 'node:path';
 import { launch, newPage } from './cdp.ts';
@@ -29,6 +33,14 @@ if (!/^http:\/\/(127\.0\.0\.1|localhost)(:|$)/.test(origin)) throw new Error(`re
 const BUDGET = { demos: 70, app: 40, again: 20 };
 const PICTURE = /^\/demos\/app\/assets\/(?:app-icons\/|web\/home-wallpaper)/, PACK = /^\/demos\/app\/assets\/launcher-/;
 const SCRIPT = /^\/demos\/app\/app-[^/]+\.js$/, SENT = "(the app's script is sent)";
+// The site's pages, one of each kind, in one tab: how many of the site's pictures each may ask for, the first time (the
+// tab's icon is the first page's) and again. /apps' and /course's faces have no hash in their address, so a return
+// revalidates them (Safari's engine twice).
+const PAGES: Record<string, [first: number, again: number]> = {
+  '/': [1, 0], '/articles': [0, 0], '/series/thoughts': [0, 0], '/articles/checkbox-interactions': [0, 0], '/apps': [1, 2], '/course': [1, 2],
+  '/inspirations': [0, 0], '/demos/toast': [1, 0],
+};
+const OF_THE_SITE = /^\/(?!demos\/app\/).*\.(?:webp|avif|png|jpe?g|gif|svg|ico)$/, COVERS = /^\/assets\/covers-/, COVER = /-card\.webp$/;
 const GPU_PACK = /^\/demos\/app\/assets\/gpu-/, GPU_PIECE = /^\/demos\/app\/assets\/demos-gpu-images\/chunks\/.*\.\d+$/;
 let failed = 0;
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failed++; };
@@ -37,6 +49,8 @@ let seen: string[] = [], packGone = false, packHeld: Promise<void> | null = null
 /** What becomes of a GPU demo's file: gone (404); cut short halfway, once or always (by a host that knows no ranges
     either); or stuck there until the page hangs up. */
 let gpuFault: 'gone' | 'once' | 'always' | 'stuck' | null = null, hungUp = false, ranges: (string | null)[] = [];
+/** What becomes of the covers' file: gone, or cut short halfway. */
+let coversFault: 'gone' | 'cut short halfway' | null = null;
 const proxy = Bun.serve({
   port: 0, hostname: '127.0.0.1', idleTimeout: 0,
   async fetch(req) {
@@ -44,6 +58,8 @@ const proxy = Bun.serve({
     seen.push(pathname);
     if (packGone && PACK.test(pathname)) return new Response('gone', { status: 404, headers: { 'access-control-allow-origin': '*' } });
     if (PACK.test(pathname)) await packHeld;
+    if (COVERS.test(pathname) && coversFault === 'gone') return new Response('gone', { status: 404 });
+    if (COVERS.test(pathname) && coversFault) { const whole = await (await fetch(origin + pathname)).arrayBuffer(); return new Response(whole.slice(0, whole.byteLength >> 1)); }
     if (GPU_PACK.test(pathname)) ranges.push(req.headers.get('range'));
     if (GPU_PACK.test(pathname) && gpuFault) {
       const cors = { 'access-control-allow-origin': '*' }, fault = gpuFault;
@@ -222,6 +238,37 @@ async function run(engine: Engine) {
   else console.log(`--   ${engine.name} Art Gallery opened: not checked, this browser has no GPU`);
   await real.close();
   if (browser !== engine) await browser.quit();
+
+  // Every picture of the page itself (GitHub's are another host's) drawn, past the one transparent pixel a cover waits in.
+  const SEEN = `[...document.images].filter((i) => i.getClientRects().length && (/^(blob|data):/.test(i.src) || i.src.startsWith(location.origin)))`;
+  const toItsEnd = async (tab: Tab, path: string) => {
+    seen = [];
+    await tab.goto(path);
+    await until(tab, `document.readyState === 'complete'`);
+    await tab.eval(`(async () => { for (let y = 0; y < document.scrollingElement.scrollHeight; y += 600) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 40)); } })()`);
+    const drawn = await until(tab, `${SEEN}.every((i) => i.complete && i.naturalWidth > 1)`);
+    await Bun.sleep(700); // what the page still asks for
+    return { drawn, pictures: seen.filter((p) => OF_THE_SITE.test(p)), covers: seen.filter((p) => COVERS.test(p)).length, own: seen.filter((p) => COVER.test(p)).length, on: await tab.eval<number>(`${SEEN}.length`) };
+  };
+  const site = await engine.tab(1440), leave = async () => { await site.goto('/robots.txt'); await Bun.sleep(300); }; // (for which Chrome asks for an icon of its own)
+  await leave();
+  for (const [path, [first, again]] of Object.entries(PAGES)) {
+    const a = await toItsEnd(site, path);
+    await leave();
+    const b = await toItsEnd(site, path), most = engine.name === 'webkit' ? Math.max(first, again) : again; // a private session (above)
+    await leave();
+    check(a.drawn && b.drawn && a.pictures.length <= first && b.pictures.length <= most, `${engine.name} ${path}: ${a.on} pictures drawn, ${a.pictures.length} asked for (at most ${first}); again ${b.pictures.length} (at most ${most})`);
+    if (args.includes('--list')) console.log([...a.pictures, '-- again', ...b.pictures].map((p) => `       ${p}`).join('\n'));
+  }
+  await site.close();
+  for (const fault of [null, 'gone', 'cut short halfway'] as const) {
+    const tab = await engine.tab(390);
+    coversFault = fault;
+    const { drawn, covers, own, on } = await toItsEnd(tab, '/articles');
+    coversFault = null;
+    check(drawn && on > 20 && covers === 1 && (fault ? fault === 'gone' ? own === on : own > 0 && own < on : own === 0), `${engine.name} the covers' file ${fault ?? 'whole'}: ${on} covers drawn, ${own} from their own files`);
+    await tab.close();
+  }
 }
 
 for (const start of [() => chrome(), ...(opt('--pw') ? [() => webkit(opt('--pw')!)] : [])]) {

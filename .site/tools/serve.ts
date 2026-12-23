@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // A local stand-in for the host: serves a Build Output API v3 tree (tools/compose.ts) by its config.json routes, the
-// subset compose writes (redirects, header routes with `continue`, rewrites, `handle: filesystem`, status). For the
-// parity and isolation checks; never a deploy.
+// subset compose writes (redirects, header routes with `continue`, `has` and `missing` of a query, rewrites, `handle:
+// filesystem`, status). For the parity and isolation checks; never a deploy.
 //   bun tools/serve.ts [.vercel/output] [--port 4310]
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
@@ -67,6 +67,8 @@ Bun.serve({
       }
       const m = new RegExp(r.src).exec(path);
       if (!m) continue;
+      const asks = (q: { key: string }) => url.searchParams.has(q.key);
+      if ((r.has && !r.has.every(asks)) || (r.missing && r.missing.some(asks))) continue;
       const sub = (s: string) => s.replace(/\$(\d)/g, (_, i) => m[Number(i)] ?? '');
       if (r.headers) for (const [k, v] of Object.entries(r.headers as Record<string, string>)) if (k !== 'Location') headers[k] = v;
       if (r.headers?.Location && r.status >= 300 && r.status < 400) return new Response(null, { status: r.status, headers: { Location: sub(r.headers.Location) + url.search } });

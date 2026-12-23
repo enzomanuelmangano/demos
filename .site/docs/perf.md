@@ -368,3 +368,20 @@ A demo closed on the way and opened again 3 to 5 s later, by its icon, in the ap
 |---|---|---|---|
 | Swipe Cards, 80 % in | 1.6 Mbps | 3.9 s, 22 requests | 2.0 s, 1 request |
 | Light on Painting, 55 % in | 1.6 Mbps | 10.1 s, 44 requests | 8.0 s, 1 request |
+
+## 2026-12-23, the article cards' covers in one request (D29): before (`4314ce6`) against after
+
+`/articles` cold in Chrome, over HTTP/2, its line and processor slowed by DevTools (4x), medians of 7, milliseconds from
+navigation, before / after:
+
+| width, line | first cover in | every cover in view in | LCP |
+|---|---|---|---|
+| 1440, 9 Mbps, 170 ms | 691 / 469 | 853 / 545 | 872 / 812 |
+| 1440, 1.6 Mbps, 150 ms | 1310 / 609 | 2194 / 1617 | 1948 / 1292 |
+| 390, 9 Mbps, 170 ms | 616 / 449 | 649 / 455 | 620 / 796 |
+| 390, 1.6 Mbps, 150 ms | 886 / 606 | 1053 / 820 | 900 / 736 |
+
+- A lazy image is asked for once the page is laid out; the covers' file as soon as the first card is parsed.
+- The one LCP that reads later is Chrome's bookkeeping. The covers are in before their cards start to fade in; Chrome does
+  not count what it paints at zero opacity, and nothing repaints during the fade. On the filmstrip the first card fades in
+  with its cover from 497 ms; before, it faded in empty and the cover appeared at 611 ms.

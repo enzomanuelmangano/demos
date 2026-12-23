@@ -15,6 +15,7 @@ import remarkParse from 'remark-parse';
 import remarkMdx from 'remark-mdx';
 import remarkGfm from 'remark-gfm';
 import { Prism, normalizeTokens, themes } from 'prism-react-renderer';
+import sharp from 'sharp';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative } from 'node:path';
@@ -167,6 +168,9 @@ function imageSize(file: string): { width: number; height: number } {
 
 const MAX_WIDTH = 1440;
 const HAS_MAGICK = spawnSync('magick', ['-version']).status === 0;
+// A picture's address names its bytes (`?v=`), so compose serves it `immutable` and a return asks for none of them
+// again; a changed picture is a new address (docs/decisions.md D29).
+const address = (path: string, file: string) => `${ASSET_URL}/${path}?v=${new Bun.CryptoHasher('sha256').update(readFileSync(file)).digest('hex').slice(0, 10)}`;
 function asset(kind: string, slug: string, rel: string): { url: string; width: number; height: number } {
   const file = join(SRC, kind, slug, rel);
   if (!existsSync(file)) throw new Error(`${kind}/${slug}: image ${rel} does not exist`);
@@ -191,7 +195,7 @@ function asset(kind: string, slug: string, rel: string): { url: string; width: n
     else rmSync(out);
   }
   if (name === basename(rel) && (!existsSync(target()) || statSync(target()).size !== statSync(file).size)) copyFileSync(file, target());
-  return { url: `${ASSET_URL}/${kind}/${slug}/${join(dirname(rel), name).replace(/^\.\//, '')}`, width, height };
+  return { url: address(`${kind}/${slug}/${join(dirname(rel), name).replace(/^\.\//, '')}`, target()), width, height };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -645,7 +649,7 @@ function cardCover(kind: string, slug: string, rel: string, full: { url: string;
       : spawnSync(process.execPath, [join(import.meta.dir, 'webp.ts'), file, out, String(CARD_WIDTH), '80']);
     if (r.status !== 0) throw new Error(`card cover failed on ${file}: ${r.stderr}`);
   }
-  return { url: `${ASSET_URL}/${kind}/${slug}/${join(dirname(rel), name).replace(/^\.\//, '')}`, width: CARD_WIDTH, height: Math.round(full.height * CARD_WIDTH / full.width) };
+  return { url: address(`${kind}/${slug}/${join(dirname(rel), name).replace(/^\.\//, '')}`, out), width: CARD_WIDTH, height: Math.round(full.height * CARD_WIDTH / full.width) };
 }
 
 for (const slug of readdirSync(join(SRC, 'articles')).sort()) {
@@ -690,6 +694,18 @@ writeFileSync(join(OUT, 'index.ts'), [
   `export const docs: Record<string, () => Promise<{ default: unknown }>> = {\n${docs.map((d) => `  ${JSON.stringify(d)}: () => import('./docs/${d}.ts'),`).join('\n')}\n};`,
   '',
 ].join('\n'));
+// The faces the pages draw at 40 px, as squares of FACE px: /course's testimonials' in one strip, in the page's order
+// (pages/course.contract shows each by its place), and the one on /apps. They were a request a face, for up to 1000 px
+// of JPEG each. 128: a little over 3x, and whole WebP blocks, so no square's edge takes its neighbour's colour.
+const FACE = 128;
+const face = (file: string) => sharp(join(SITE, 'assets', file)).rotate().resize(FACE, FACE, { fit: 'cover' });
+const testimonials = readFileSync(join(SITE, 'pages/course.contract'), 'utf8').match(/^  Testimonial\(.*$/gm) ?? [];
+const faces = testimonials.map((row) => `images/avatars/${/\bavatar="([\w-]+)"/.exec(row)?.[1] ?? '(none)'}.jpg`);
+if (!faces.length) throw new Error('faces: no testimonials in pages/course.contract');
+await sharp({ create: { width: faces.length * FACE, height: FACE, channels: 3, background: '#000' } })
+  .composite(await Promise.all(faces.map(async (f, i) => ({ input: await face(f).png().toBuffer(), left: i * FACE, top: 0 }))))
+  .webp({ quality: 85, effort: 6 }).toFile(join(ASSETS, 'faces.webp'));
+await face('pfp.png').webp({ quality: 85, effort: 6 }).toFile(join(ASSETS, 'me.webp'));
 // Every page converted: swap the new tree in (two renames on one filesystem; the old tree removed after).
 const OLD = join(SITE, '.content-gen.old');
 rmSync(OLD, { recursive: true, force: true });

@@ -72,7 +72,6 @@
 [data-motion~=post-qr]{display:none !important}
 [data-motion~=post-press]{transition:transform 150ms var(--ease-snappy),background-color 150ms var(--ease-snappy)}
 [data-motion~=post-press]:active{transform:scale(.97)}
-[data-motion~=post-ink]{filter:brightness(0)}
 /* The video's box is its own shape inside the 16:9 one (the same picture as live's `object-contain`), so its largest
    paint counts what it paints, not the empty sides. */
 [data-motion~=post-video]{display:flex;justify-content:center}

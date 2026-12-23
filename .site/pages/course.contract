@@ -7,37 +7,38 @@ shape Testimonial
   author: string
   role: string
   content: string
+  // Its picture's name in assets/images/avatars/ (tools/gen-content.ts makes the strip from them, in this list's order).
   avatar: string
   url: string
   x: bool
 
 fn testimonials(): Testimonial[] = [
-  Testimonial(author="Expo", role="The platform for making universal apps", content="If you ever get a chance to see @reactiive_ speak don't miss it. He's a unique talent and a great teacher.", avatar="/assets/images/avatars/expo.jpg", url="https://x.com/expo/status/2006138768143585652", x=true),
-  Testimonial(author="Infinite Red", role="Creators of ChainReactConf, Ignite, and more", content="Open sourced 'Demos'… a collection of React Native animation examples. Extremely useful!", avatar="/assets/images/avatars/infinite-red.jpg", url="https://x.com/infinite_red/status/2006100939535794348", x=true),
-  Testimonial(author="Vadim Savin", role="notJust.dev", content="Shoutout to Demos by @reactiive_", avatar="/assets/images/avatars/vadim-savin.jpg", url="https://x.com/VadimNotJustDev/status/1991917929647190366", x=true),
-  Testimonial(author="baam", role="Software Engineer", content="Your Demos are sick and very useful, big thanks", avatar="/assets/images/avatars/baam.jpg", url="https://x.com/TheBaamAhmed/status/1995915882074169358", x=true),
-  Testimonial(author="Hirbod", role="Software Engineer", content="One of the best React Native animation resources out there—beautifully crafted, clean, and stunning. Sign up, worth every penny!", avatar="/assets/images/avatars/hirbod.jpg", url="https://x.com/hirbod_dev/status/1866936168895611088", x=true),
-  Testimonial(author="Daniel Nguyen", role="Software Engineer", content="Check out this exclusive collection of React Native animations", avatar="/assets/images/avatars/daniel-nguyen.jpg", url="https://x.com/hey_thien/status/1971202721916256447", x=true),
-  Testimonial(author="Rafa", role="Software Engineer", content="I use the toast component from @reactiive_ and it works fantastic", avatar="/assets/images/avatars/rafa-muttoni.jpg", url="https://x.com/rafaelmuttoni/status/1986087498389307680", x=true),
-  Testimonial(author="Upendra Sahni", role="Software Engineer", content="Thanks to @reactiive_ for the fantastic tutorials… Your videos made it so much easier to learn", avatar="/assets/images/avatars/upendra-sahni.jpg", url="https://x.com/Upendra17916450/status/1797250824328073527", x=true),
-  Testimonial(author="Lennart Brandt", role="Software Engineer", content="Huge thanks to @reactiive_ for the awesome YouTube explanation on layout transitions!", avatar="/assets/images/avatars/lennart-brandt.jpg", url="https://x.com/brandtnewlabs/status/1880262760174588006", x=true),
-  Testimonial(author="Daniel Friyia", role="Software Engineer", content="@reactiive_ is the master of creative QRCodes", avatar="/assets/images/avatars/daniel-friyia.jpg", url="https://x.com/wa2goose/status/2005037188124418313", x=true),
-  Testimonial(author="Miru", role="Software Engineer", content="Thanks to the inspiration from @reactiive_… building great user experiences has become relatively simple", avatar="/assets/images/avatars/miru.jpg", url="https://x.com/MiruDaws/status/1775548694785601884", x=true),
-  Testimonial(author="Just Patrick", role="Software Engineer", content="Learn from the goats @reactiive_ and @wcandillon", avatar="/assets/images/avatars/just-patrick.jpg", url="https://x.com/PnTX10/status/1768383774344007913", x=true),
-  Testimonial(author="Abinash Karmakar", role="Software Engineer", content="Inspired by @reactiive_'s video, I implemented a 3D wallet card", avatar="/assets/images/avatars/abinash-karmakar.jpg", url="https://x.com/codeAbinash/status/1814608446102381036", x=true),
-  Testimonial(author="hamed", role="Software Engineer", content="Inspired me to learn skia/reanimated in-depth", avatar="/assets/images/avatars/hamed.jpg", url="https://x.com/hamedmp/status/1942336266982314423", x=true),
-  Testimonial(author="mr asante", role="Software Engineer", content="Big thanks to @wcandillon and @reactiive_", avatar="/assets/images/avatars/mr-asante.jpg", url="https://x.com/k_asante10/status/1732523640590115297", x=true),
-  Testimonial(author="Evan Bacon", role="Creator of Expo Router", content="Check out this beautiful Expo website for exploring Enzo's animation collection! Exciting to see web adoption pick up so much!", avatar="/assets/images/avatars/bacon.jpg", url="https://x.com/Baconbrix/status/1882963868919673320", x=true),
-  Testimonial(author="Christian Falch", role="React Native Skia co-Creator", content="Amazing and inspiring.", avatar="/assets/images/avatars/christian-falch.jpg", url="https://bsky.app/profile/chrfalch.bsky.social/post/3ld4ipbmxf22k", x=false),
-  Testimonial(author="Beto", role="Dev Success @Expo", content="What a great resource 👏", avatar="/assets/images/avatars/beto.jpg", url="https://bsky.app/profile/codewithbeto.dev/post/3ld4gogkii22a", x=false),
-  Testimonial(author="Daehyeon 대현", role="Founding Engineer at Callie", content="If you wanna make beautiful stuffs in React Native, his tutorial is a good starting point. \"from scratch\" means you can make your own beautiful animations.", avatar="/assets/images/avatars/daehyeon.jpg", url="https://x.com/DaehyeonMun/status/1907687962986635699", x=true),
-  Testimonial(author="Arunabh Verma", role="Mobile Developer", content="😍 This is the most stunning thing I've seen today on X", avatar="/assets/images/avatars/arunabh.jpg", url="https://x.com/iamarunabh/status/1895166199417446793", x=true),
-  Testimonial(author="vo—va 🇺🇦", role="Product Engineer", content="What kind of dark magic is this 🤯", avatar="/assets/images/avatars/vova.jpg", url="https://x.com/vovacodes/status/1930259330047070510", x=true),
-  Testimonial(author="Dak", role="Software Engineer", content="That UI is B-U-T-T-E-RRRRRRRR", avatar="/assets/images/avatars/dak.jpg", url="https://x.com/dakdevs/status/1881142398987989274", x=true),
-  Testimonial(author="Flor Luz Duarte", role="Frontend Developer", content="Such a good collection! All of them look great! 🤯", avatar="/assets/images/avatars/flor.jpg", url="https://bsky.app/profile/unicornio.dev/post/3ld5kopdptc2d", x=false),
-  Testimonial(author="MadMax", role="Software Engineer", content="Amazing collection.", avatar="/assets/images/avatars/madmax.jpg", url="https://bsky.app/profile/madanbazgai.bsky.social/post/3ld3c5zua2s2f", x=false),
-  Testimonial(author="Simon Grimm", role="Galaxies.dev", content="Enzo is one of the best when it comes to animations - this looks awesome 🔥", avatar="/assets/images/avatars/simon-grimm.jpg", url="https://x.com/schlimmson/status/1795123030173036582", x=true),
-  Testimonial(author="Dima Ageev", role="Software Engineer", content="Our whole team learned animation basics with your tutorials of Reanimated and Gesture Handler, you did an amazing job 🙏", avatar="/assets/images/avatars/dima-ageev.jpg", url="https://x.com/dimaageev48/status/1724543149685576152", x=true)
+  Testimonial(author="Expo", role="The platform for making universal apps", content="If you ever get a chance to see @reactiive_ speak don't miss it. He's a unique talent and a great teacher.", avatar="expo", url="https://x.com/expo/status/2006138768143585652", x=true),
+  Testimonial(author="Infinite Red", role="Creators of ChainReactConf, Ignite, and more", content="Open sourced 'Demos'… a collection of React Native animation examples. Extremely useful!", avatar="infinite-red", url="https://x.com/infinite_red/status/2006100939535794348", x=true),
+  Testimonial(author="Vadim Savin", role="notJust.dev", content="Shoutout to Demos by @reactiive_", avatar="vadim-savin", url="https://x.com/VadimNotJustDev/status/1991917929647190366", x=true),
+  Testimonial(author="baam", role="Software Engineer", content="Your Demos are sick and very useful, big thanks", avatar="baam", url="https://x.com/TheBaamAhmed/status/1995915882074169358", x=true),
+  Testimonial(author="Hirbod", role="Software Engineer", content="One of the best React Native animation resources out there—beautifully crafted, clean, and stunning. Sign up, worth every penny!", avatar="hirbod", url="https://x.com/hirbod_dev/status/1866936168895611088", x=true),
+  Testimonial(author="Daniel Nguyen", role="Software Engineer", content="Check out this exclusive collection of React Native animations", avatar="daniel-nguyen", url="https://x.com/hey_thien/status/1971202721916256447", x=true),
+  Testimonial(author="Rafa", role="Software Engineer", content="I use the toast component from @reactiive_ and it works fantastic", avatar="rafa-muttoni", url="https://x.com/rafaelmuttoni/status/1986087498389307680", x=true),
+  Testimonial(author="Upendra Sahni", role="Software Engineer", content="Thanks to @reactiive_ for the fantastic tutorials… Your videos made it so much easier to learn", avatar="upendra-sahni", url="https://x.com/Upendra17916450/status/1797250824328073527", x=true),
+  Testimonial(author="Lennart Brandt", role="Software Engineer", content="Huge thanks to @reactiive_ for the awesome YouTube explanation on layout transitions!", avatar="lennart-brandt", url="https://x.com/brandtnewlabs/status/1880262760174588006", x=true),
+  Testimonial(author="Daniel Friyia", role="Software Engineer", content="@reactiive_ is the master of creative QRCodes", avatar="daniel-friyia", url="https://x.com/wa2goose/status/2005037188124418313", x=true),
+  Testimonial(author="Miru", role="Software Engineer", content="Thanks to the inspiration from @reactiive_… building great user experiences has become relatively simple", avatar="miru", url="https://x.com/MiruDaws/status/1775548694785601884", x=true),
+  Testimonial(author="Just Patrick", role="Software Engineer", content="Learn from the goats @reactiive_ and @wcandillon", avatar="just-patrick", url="https://x.com/PnTX10/status/1768383774344007913", x=true),
+  Testimonial(author="Abinash Karmakar", role="Software Engineer", content="Inspired by @reactiive_'s video, I implemented a 3D wallet card", avatar="abinash-karmakar", url="https://x.com/codeAbinash/status/1814608446102381036", x=true),
+  Testimonial(author="hamed", role="Software Engineer", content="Inspired me to learn skia/reanimated in-depth", avatar="hamed", url="https://x.com/hamedmp/status/1942336266982314423", x=true),
+  Testimonial(author="mr asante", role="Software Engineer", content="Big thanks to @wcandillon and @reactiive_", avatar="mr-asante", url="https://x.com/k_asante10/status/1732523640590115297", x=true),
+  Testimonial(author="Evan Bacon", role="Creator of Expo Router", content="Check out this beautiful Expo website for exploring Enzo's animation collection! Exciting to see web adoption pick up so much!", avatar="bacon", url="https://x.com/Baconbrix/status/1882963868919673320", x=true),
+  Testimonial(author="Christian Falch", role="React Native Skia co-Creator", content="Amazing and inspiring.", avatar="christian-falch", url="https://bsky.app/profile/chrfalch.bsky.social/post/3ld4ipbmxf22k", x=false),
+  Testimonial(author="Beto", role="Dev Success @Expo", content="What a great resource 👏", avatar="beto", url="https://bsky.app/profile/codewithbeto.dev/post/3ld4gogkii22a", x=false),
+  Testimonial(author="Daehyeon 대현", role="Founding Engineer at Callie", content="If you wanna make beautiful stuffs in React Native, his tutorial is a good starting point. \"from scratch\" means you can make your own beautiful animations.", avatar="daehyeon", url="https://x.com/DaehyeonMun/status/1907687962986635699", x=true),
+  Testimonial(author="Arunabh Verma", role="Mobile Developer", content="😍 This is the most stunning thing I've seen today on X", avatar="arunabh", url="https://x.com/iamarunabh/status/1895166199417446793", x=true),
+  Testimonial(author="vo—va 🇺🇦", role="Product Engineer", content="What kind of dark magic is this 🤯", avatar="vova", url="https://x.com/vovacodes/status/1930259330047070510", x=true),
+  Testimonial(author="Dak", role="Software Engineer", content="That UI is B-U-T-T-E-RRRRRRRR", avatar="dak", url="https://x.com/dakdevs/status/1881142398987989274", x=true),
+  Testimonial(author="Flor Luz Duarte", role="Frontend Developer", content="Such a good collection! All of them look great! 🤯", avatar="flor", url="https://bsky.app/profile/unicornio.dev/post/3ld5kopdptc2d", x=false),
+  Testimonial(author="MadMax", role="Software Engineer", content="Amazing collection.", avatar="madmax", url="https://bsky.app/profile/madanbazgai.bsky.social/post/3ld3c5zua2s2f", x=false),
+  Testimonial(author="Simon Grimm", role="Galaxies.dev", content="Enzo is one of the best when it comes to animations - this looks awesome 🔥", avatar="simon-grimm", url="https://x.com/schlimmson/status/1795123030173036582", x=true),
+  Testimonial(author="Dima Ageev", role="Software Engineer", content="Our whole team learned animation basics with your tutorials of Reanimated and Gesture Handler, you did an amazing job 🙏", avatar="dima-ageev", url="https://x.com/dimaageev48/status/1724543149685576152", x=true)
 ]
 
 component SocialBadge
@@ -58,6 +59,7 @@ component SocialBadge
 component TestimonialCard
   props
     t: Testimonial
+    place: number
   view
     link href=t.url target="_blank" display="block" margin-bottom=16 -exact-hover-effect="none" text-decoration-line="none" data-motion="plain card-group"
       // Surface elevation="flat": surface-elevated, 18 px corners, the control's hairline; group-hover:bg-surface-code.
@@ -65,7 +67,9 @@ component TestimonialCard
         data-motion="card-surface"
         row align-items="center" gap=12 margin-bottom=16
           view position="relative" flex-shrink=0
-            image t.avatar alt=t.author width=40 height=40 border-radius=9999 object-fit="cover" display="block"
+            // Its square in the strip of all the faces (tools/gen-content.ts), one request for the page: `cover` fits the
+            // strip to the box's height, the position picks the square.
+            image "/assets/content/faces.webp" alt=t.author width=40 height=40 border-radius=9999 object-fit="cover" object-position=`${place * 100 / (testimonials().length - 1)}% 50%` display="block"
             SocialBadge(x=t.x)
           column min-width=0 flex=1
             text t.author role="heading" aria-level=4 font-size="0.875rem" line-height="1.25rem" font-weight=500 color="var(--color-text-primary)"
@@ -96,6 +100,6 @@ component CoursePage
                 path d="M7 17L17 7"
                 path d="M7 7h10v10"
         view width="100%" data-motion="masonry"
-          for t in testimonials() key=t.url
+          for t, i in testimonials() key=t.url
             view width="100%"
-              TestimonialCard(t=t)
+              TestimonialCard(t=t, place=i)

@@ -21,7 +21,7 @@ import { packLauncher } from './demos-web/launcher-pack.ts';
 import { packGpu } from './demos-web/gpu-pack.ts';
 import { EXACT_PLACEHOLDER_ICON, ICON_TAGS, renderTags } from './seo/metadata.ts';
 
-type Route = { src?: string; dest?: string; status?: number; headers?: Record<string, string>; handle?: string; continue?: boolean };
+type Route = { src?: string; dest?: string; status?: number; headers?: Record<string, string>; handle?: string; continue?: boolean; has?: { type: string; key: string }[]; missing?: { type: string; key: string }[] };
 
 const site = resolve(import.meta.dir, '..');
 const arg = (name: string, fallback: string) => { const i = process.argv.indexOf(name); return resolve(site, i < 0 ? fallback : process.argv[i + 1]); };
@@ -196,12 +196,33 @@ for (const [base, r] of [['/', siteRoutes], [BASE, demosRoutes]] as const) {
 }
 // The launcher's pack and the GPU demos': their names carry their content's hash.
 for (const src of alternations(`^${esc(BASE)}`, [launcher.file, ...gpu.files].map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
-// The site's fonts: their URLs carry a content hash (?v=, tools/head.ts), so they may be cached for good.
+// The site's fonts and the phone's still: their URLs carry a content hash (?v=, tools/head.ts), so they may be cached
+// for good.
 routes.push({ src: '^/assets/fonts/.*$', headers: immutable, continue: true });
-// The tab's and home screen's icons and the manifests, kept for a day: Chrome asks for the tab's icon again at every
-// in-app navigation, a demo's open and close included (a 304 each time). By name: a header here reaches a 404 too.
+routes.push({ src: '^/assets/images/demos/sim-still\\.webp$', headers: immutable, continue: true });
+// The articles' pictures: their addresses name their bytes (?v=, tools/gen-content.ts; a formula's its TeX), and so does
+// the one file the cards' covers travel in (tools/covers.ts, decisions.md D29). A page that names one otherwise would
+// keep an old picture for good: the compose fails. By name, here and below: a header reaches a 404 too.
+{
+  const files = (d: string) => (readdirSync(join(staticDir, d), { recursive: true, encoding: 'utf8' })).map((f) => `${d}/${f}`).filter((f) => statSync(join(staticDir, f)).isFile()).sort();
+  const covers = readdirSync(join(staticDir, 'assets')).filter((f) => /^covers-[0-9a-f]{16}\.bin$/.test(f));
+  if (covers.length !== 1) throw new Error(`compose: ${covers.length} files of covers in the site build (tools/covers.ts writes one)`);
+  for (const f of readdirSync(staticDir, { recursive: true, encoding: 'utf8' })) {
+    if (!/\.(?:html|js)$/.test(f) || f.startsWith(`${MOUNT.slice(1)}/`)) continue;
+    for (const [url] of readFileSync(join(staticDir, f), 'utf8').matchAll(/\/assets\/content\/articles\/[\w./-]+(?:\?[\w=]*)?/g)) if (!/\?v=[0-9a-f]{10}$|\/math-\w+\.svg$/.test(url)) throw new Error(`compose: ${f} names ${url}, an article's picture, without its bytes' hash`);
+  }
+  for (const src of alternations('^/', [`assets/${covers[0]}`, ...files('assets/content/articles')].map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
+}
+// A demo post's QR code: drawn from the address it opens, the same at every build. A month.
+for (const src of alternations('^/assets/content/demos/', LEGACY_DEMO_POSTS.map(esc), '/qr\\.svg$')) routes.push({ src, headers: { 'cache-control': 'public, max-age=2592000' }, continue: true });
+// The tab's and home screen's icons and the manifests, kept for a week: Chrome asks for the tab's icon again at every
+// in-app navigation, a demo's open and close included (a 304 each time). The pages name the tab's icon by its bytes
+// (?v=, tools/seo/metadata.ts): that address for good.
 const pwa = readdirSync(join(staticDir, 'pwa'), { recursive: true }).map((f) => `/pwa/${f}`).filter((f) => f.endsWith('.png')).sort();
-for (const src of alternations('^', ['/favicon.ico', '/manifest.json', ...pwa, `${BASE}manifest.json`, `${BASE}assets/icon.png`].map(esc), '$')) routes.push({ src, headers: { 'cache-control': 'public, max-age=86400' }, continue: true });
+const named = [{ type: 'query', key: 'v' }];
+routes.push({ src: '^/favicon\\.ico$', has: named, headers: immutable, continue: true });
+routes.push({ src: '^/favicon\\.ico$', missing: named, headers: { 'cache-control': 'public, max-age=604800' }, continue: true });
+for (const src of alternations('^', ['/manifest.json', ...pwa, `${BASE}manifest.json`, `${BASE}assets/icon.png`].map(esc), '$')) routes.push({ src, headers: { 'cache-control': 'public, max-age=604800' }, continue: true });
 // A build's generation prefix (/.exact/gen/<id>/…) names the files of that build.
 routes.push({ src: `^${esc(MOUNT)}/\\.exact/gen/[0-9a-f]+/(.*)$`, dest: `${BASE}$1` });
 routes.push({ src: '^/\\.exact/gen/[0-9a-f]+/(.*)$', dest: '/$1' });

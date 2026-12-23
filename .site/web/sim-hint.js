@@ -57,7 +57,7 @@
   var still = function () { document.documentElement.setAttribute('data-still', ''); };
   if (matchMedia('(min-width: 768px)').matches && /^\/demos\/?$/.test(location.pathname)) {
     var img = new Image();
-    img.src = '/assets/images/demos/sim-still.webp';
+    img.src = '@versioned:assets/images/demos/sim-still.webp';
     (img.decode ? img.decode() : Promise.reject()).then(still, function () { img.complete ? still() : img.addEventListener('load', still); img.addEventListener('error', still); });
     setTimeout(still, 4000);
   } else still();
