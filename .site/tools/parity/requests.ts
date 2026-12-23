@@ -6,10 +6,13 @@
 // go through a counting proxy started here. Chrome always; --pw <dir> adds Playwright's WebKit (tools/parity/safari.ts
 // says how to set it up), the engine that asked for every icon again at each demo opened on a return visit.
 // Checks, per engine:
-// 1. /demos at 1440, cold: the launcher's pack once, none of its pictures, the whole page within its budget.
+// 1. /demos at 1440, cold: the launcher's pack once, none of its pictures, the whole page within its budget; and every
+//    picture drawn in the framed phone.
 // 2. The app full screen (a phone), cold: the same. Then a demo opened and closed: no picture.
 // 3. The app again, a return visit: no picture, a small budget. Then a demo opened and closed: no picture.
-// 4. The pack gone (404): every picture is still drawn, each from its own file.
+// 4. The pack slow: until its bytes are in, a picture makes no request, draws nothing (an <img> without a source draws
+//    an outline) and answers as a loading one, with no `load`; then every picture is drawn.
+// 5. The pack gone (404): every picture is still drawn, each from its own file.
 // --list prints the requests of each step.
 import { join } from 'node:path';
 import { launch, newPage } from './cdp.ts';
@@ -23,35 +26,45 @@ const PICTURE = /^\/demos\/app\/assets\/(?:app-icons\/|web\/home-wallpaper)/, PA
 let failed = 0;
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failed++; };
 
-let seen: string[] = [], packGone = false;
+let seen: string[] = [], packGone = false, packHeld: Promise<void> | null = null;
 const proxy = Bun.serve({
   port: 0, hostname: '127.0.0.1', idleTimeout: 0,
   async fetch(req) {
     const { pathname, search } = new URL(req.url);
     seen.push(pathname);
     if (packGone && PACK.test(pathname)) return new Response('gone', { status: 404, headers: { 'access-control-allow-origin': '*' } });
-    const r = await fetch(origin + pathname + search, { headers: req.headers, redirect: 'manual', decompress: false } as RequestInit);
+    if (PACK.test(pathname)) await packHeld;
+    const headers = new Headers(req.headers);
+    headers.set('accept-encoding', 'identity'); // the local server compresses at the first ask, for seconds
+    const r = await fetch(origin + pathname + search, { headers, redirect: 'manual', decompress: false } as RequestInit);
     return new Response(r.status === 304 ? null : r.body, { status: r.status, headers: r.headers });
   },
 });
 const base = `http://127.0.0.1:${proxy.port}`;
 
-type Tab = { goto(path: string): Promise<unknown>; eval<T>(expression: string): Promise<T>; close(): Promise<unknown> };
+// `app`: in the framed app's own document (a sandboxed frame, another process in Chrome).
+type Tab = { goto(path: string): Promise<unknown>; eval<T>(expression: string): Promise<T>; app<T>(expression: string): Promise<T>; close(): Promise<unknown> };
 type Engine = { name: string; tab(width: number): Promise<Tab>; quit(): unknown };
 const chrome = async (): Promise<Engine> => {
   const { cdp, kill } = await launch({ port: 9390 });
-  return { name: 'chrome', quit: kill, tab: async (width) => { const p = await newPage(cdp, width); return { goto: (path) => p.goto(base + path), eval: (e) => p.eval(e), close: () => p.close() }; } };
+  const app = async (expression: string) => {
+    const frame = (await cdp.send('Target.getTargets')).targetInfos.filter((t: any) => t.type === 'iframe' && t.url.includes('/demos/app/')).pop();
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: frame.targetId, flatten: true });
+    return (await cdp.send('Runtime.evaluate', { expression, returnByValue: true }, sessionId)).result.value;
+  };
+  return { name: 'chrome', quit: kill, tab: async (width) => { const p = await newPage(cdp, width); return { goto: (path) => p.goto(base + path), eval: (e) => p.eval(e), app, close: () => p.close() }; } };
 };
 const webkit = async (dir: string): Promise<Engine> => {
   const pw: any = await import(join(dir, 'node_modules/playwright/index.mjs')).catch(() => import(join(dir, 'node_modules/playwright-core/index.mjs')));
   const browser = await pw.webkit.launch();
   return { name: 'webkit', quit: () => browser.close(), tab: async (width) => {
     const ctx = await browser.newContext({ viewport: { width, height: width < 800 ? 844 : 900 }, hasTouch: width < 800, isMobile: width < 800 }), page = await ctx.newPage();
-    return { goto: (path) => page.goto(base + path), eval: (e) => page.evaluate(e), close: () => ctx.close() };
+    const app = (e: string) => page.frames().find((f: any) => f.url().includes('/demos/app/')).evaluate(e);
+    return { goto: (path) => page.goto(base + path, { waitUntil: 'commit' }), eval: (e) => page.evaluate(e), app, close: () => ctx.close() };
   } };
 };
 
-const until = async (tab: Tab, expression: string, ms = 30000) => { for (const t = Date.now(); Date.now() - t < ms; await Bun.sleep(100)) if (await tab.eval<boolean>(expression).catch(() => false)) return true; return false; };
+const until = async (tab: Tab, expression: string, ms = 30000, where: 'eval' | 'app' = 'eval') => { for (const t = Date.now(); Date.now() - t < ms; await Bun.sleep(100)) if (await tab[where]<boolean>(expression).catch(() => false)) return true; return false; };
 const DRAWN = `document.images.length > 100 && [...document.images].every((i) => i.complete && i.naturalWidth > 0)`;
 // A tap on the app's topmost element of that testId, as its own handlers hear it.
 const tap = (tab: Tab, id: string) => tab.eval<boolean>(`(() => { const e = [...document.querySelectorAll('[data-testid="${id}"]')].filter((e) => e.getBoundingClientRect().width).pop(); if (!e) return false;
@@ -72,7 +85,7 @@ async function run(engine: Engine) {
     && (await Bun.sleep(1200), await tap(tab, 'close')) && await until(tab, `!document.querySelector('[data-testid="demo-composable-text"]')`);
 
   const page = await engine.tab(1440);
-  await step('/demos, cold', async () => { await page.goto('/demos'); return until(page, `!!document.querySelector('iframe[data-ready]')`, 60000); }, BUDGET.demos, [1]);
+  await step('/demos, cold', async () => { await page.goto('/demos'); return await until(page, `!!document.querySelector('iframe[data-ready]')`, 55000) && until(page, DRAWN, 30000, 'app'); }, BUDGET.demos, [1]);
   await page.close();
 
   const phone = await engine.tab(390);
@@ -83,6 +96,24 @@ async function run(engine: Engine) {
   await step('the app on a phone, again', async () => { await phone.goto('/demos/app/'); return until(phone, DRAWN); }, BUDGET.again, engine.name === 'webkit' ? [0, 1] : [0]);
   await step('  a demo opened and closed', demo(phone), null, [0]);
   await phone.close();
+
+  let release = () => {};
+  packHeld = new Promise((r) => { release = r; });
+  const slow = await engine.tab(390);
+  seen = [];
+  await slow.goto('/demos/app/');
+  const mounted = await until(slow, `document.images.length > 100`);
+  // Listened to and asked for again: a `load` of what they hold meanwhile would be heard now.
+  await slow.eval(`(() => { window.loads = 0; for (const i of document.images) { i.addEventListener('load', () => window.loads++); i.src = i.src; } })()`);
+  await Bun.sleep(1000);
+  const waits = await slow.eval<boolean>(`window.loads === 0 && [...document.images].every((i) => !i.complete && i.hasAttribute('src') && i.src.startsWith(location.href + 'assets/'))`);
+  check(mounted && waits && !seen.some((p) => PICTURE.test(p)), `${engine.name} the pack slow: its pictures wait without a request, an outline or a \`load\``);
+  release();
+  packHeld = null;
+  const filled = await until(slow, DRAWN);
+  await Bun.sleep(500);
+  check(filled && !seen.some((p) => PICTURE.test(p)) && await slow.eval<boolean>(`window.loads === document.images.length`), `${engine.name} the pack slow: then every picture is drawn from it, with one \`load\` each`);
+  await slow.close();
 
   packGone = true;
   const late = await engine.tab(390);

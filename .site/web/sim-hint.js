@@ -62,7 +62,7 @@
     setTimeout(still, 4000);
   } else still();
   // The app says when its launcher answers input and is drawn (`{ demos: 'ready' }`, tools/demos-web/bridge.js): the
-  // frame shows at once (web/head.css `[data-ready]`), not on the page's fallback timer (the frame's load + 10 s),
+  // frame shows at once (web/head.css `[data-ready]`), not on the page's fallback timer (the frame's load + 60 s),
   // so the phone a reader sees is the one that answers. Each new document of the app first says `boot`, which clears
   // it. Only from a Demos frame's own window, with its opaque origin.
   addEventListener('message', function (e) {

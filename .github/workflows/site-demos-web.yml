@@ -101,6 +101,10 @@ jobs:
       - name: Dry run of the site's compose-time patches on a copy of the artifact
         run: bun .site/tools/demos-web/patches.ts --dry-run .site/.out/demos-web/${{ steps.key.outputs.key }}/dist
 
+      # The same for the launcher's pictures: an icon or wallpaper the app names otherwise now stops the site's compose.
+      - name: Dry run of the launcher's pack on the artifact
+        run: bun .site/tools/demos-web/launcher-pack.ts --dry-run .site/.out/demos-web/${{ steps.key.outputs.key }}/dist
+
       - name: Report
         if: always()
         run: |

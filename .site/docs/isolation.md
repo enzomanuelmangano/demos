@@ -158,7 +158,7 @@ sandboxed frame of `/demos/app/`, both ends small and guarded:
   the app's own pans (the pages, the pull to search, a card's close) hear the lift it dispatches when a drag leaves the
   phone's screen (the frame's pointer is not captured across it). Checked by `tools/parity/mouse-scroll.ts`.
 - **The launcher's pictures come from one file** (`.site/tools/demos-web/launcher-pack.{ts,js}`, D27): inlined before the
-  bridge, framed or not. It gives the app's `<img>`s of the packed paths a `blob:` URL (four methods and two properties of
+  bridge, framed or not. It gives the app's `<img>`s of the packed paths a `blob:` URL (four methods and three properties of
   `HTMLImageElement.prototype`, in that document only), reads nothing else and posts nothing; the app's sources and
   its iOS build keep their files, and the script falls back to them. Checked by `tools/parity/requests.ts`.
 - **The site's end** (`web/sim-hint.js`, a head script): posts only `{ demos: 'page' }` to the frame's window, at
