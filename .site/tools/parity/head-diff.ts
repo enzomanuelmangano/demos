@@ -1,17 +1,17 @@
 #!/usr/bin/env bun
-// Compares the <head> of every route (and the root files) of the live site with ours: tags and attributes,
+// Compares the <head> of every route (and the root files) of the old site with ours: tags and attributes,
 // order-insensitive; JSON-LD as parsed JSON. Exit 1 when a built route differs.
 //
-//   bun tools/parity/head-diff.ts [--ours dist] [--ours-url http://localhost:3000] [--live https://reactiive.io]
-//                                 [--route /demos]... [--strict] [--refresh] [--generated]
-// --generated compares the live head with what tools/seo/metadata.ts produces, whether or not the page is built yet.
+//   bun tools/parity/head-diff.ts [--ours dist] [--ours-url http://localhost:3000] [--route /demos]... [--strict]
+//                                 [--generated] [--refresh [--live <the old site's address>]]
+// --generated compares the old head with what tools/seo/metadata.ts produces, whether or not the page is built yet.
 //
 // Ours is read from a built tree (default dist, after tools/seo/postbuild.ts) or fetched from --ours-url. A route with
-// no built page is skipped (listed), or an error with --strict. Live responses are cached for a day in .out/head-live/
-// (--refresh refetches), so a run is polite to the live site.
-import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+// no built page is skipped (listed), or an error with --strict.
+// The old site's side ("live" below) is in head-live.json: the old site has not changed since the cutover (2026-11-27),
+// and asking it for every page cost 174 requests at every build of this one. --refresh asks it again and writes the file.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createHash } from 'node:crypto';
 import { allPages, headTags, htmlFile, livePath, renderTags, type PageMetadata } from '../seo/metadata.ts';
 import { jsonLd, jsonLdScript } from '../seo/jsonld.ts';
 import { DEMOS_APP_DESCRIPTION, DEMOS_DESCRIPTION, OG, SITE_URL, loadDemoPosts } from '../seo/site.ts';
@@ -20,14 +20,15 @@ import { manifestJson, robotsTxt, rssXml, sitemapXml } from '../seo/feeds.ts';
 const site = resolve(import.meta.dir, '../..');
 const args = process.argv.slice(2);
 const opt = (n: string) => { const i = args.indexOf(n); return i < 0 ? undefined : args[i + 1]; };
-const live = (opt('--live') ?? 'https://reactiive.io').replace(/\/$/, '');
+const live = (opt('--live') ?? 'https://reactiive-io-reactiive.vercel.app').replace(/\/$/, '');
 const oursDir = resolve(site, opt('--ours') ?? 'dist');
 const oursUrl = opt('--ours-url')?.replace(/\/$/, '');
 const strict = args.includes('--strict');
 const generated = args.includes('--generated');
 const only = args.flatMap((a, i) => (args[i - 1] === '--route' ? [a] : []));
-const cacheDir = join(site, '.out/head-live');
-mkdirSync(cacheDir, { recursive: true });
+const KEPT = join(import.meta.dir, 'head-live.json'), refresh = args.includes('--refresh');
+type Kept = { status: number; body: string };
+const kept: Record<string, Kept> = refresh ? {} : JSON.parse(readFileSync(KEPT, 'utf8'));
 
 /** Differences that are the framework's, not the page's, and are accepted (each with its reason). */
 const IGNORE: { test: (key: string) => boolean; why: string }[] = [
@@ -37,13 +38,21 @@ const IGNORE: { test: (key: string) => boolean; why: string }[] = [
 ];
 const ignored = (key: string) => IGNORE.find((i) => i.test(key));
 
-async function fetchLive(path: string): Promise<{ status: number; body: string }> {
-  const f = join(cacheDir, createHash('sha1').update(live + path).digest('hex') + '.json');
-  if (!args.includes('--refresh') && existsSync(f) && Date.now() - statSync(f).mtimeMs < 864e5) return JSON.parse(readFileSync(f, 'utf8'));
-  const r = await fetch(live + path, { headers: { 'user-agent': 'head-diff (parity check)' } });
-  const out = { status: r.status, body: await r.text() };
-  writeFileSync(f, JSON.stringify(out));
-  return out;
+/** A page's head without its scripts, styles and fallbacks. */
+function bare(html: string): string {
+  const cut = html.search(/<\/head>|<div id="exact-root"|<body/);
+  return html.slice(0, cut < 0 ? html.length : cut).replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<noscript>[\s\S]*?<\/noscript>/g, '');
+}
+/** What is kept of an old page: what headOf reads of it. A root file is kept whole. */
+const reduced = (path: string, body: string) => (/\.\w+$/.test(path) ? body
+  : [...(bare(body).match(/<title>[^<]*<\/title>|<(?:meta|link)\b[^>]*>/g) ?? []), '</head>', ...(body.match(/<script type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>/g) ?? [])].join('\n'));
+/** A path the old site does not have is a 404, as it would answer. */
+async function oldSite(path: string): Promise<Kept> {
+  if (refresh) {
+    const r = await fetch(live + path, { headers: { 'user-agent': 'head-diff (parity check)' } });
+    kept[path] = { status: r.status, body: reduced(path, await r.text()) };
+  }
+  return kept[path] ?? { status: 404, body: '' };
 }
 async function ours(path: string, file: string): Promise<string | undefined> {
   if (generated) { const m = allPages().find((p) => p.path === (path === '/this-page-does-not-exist' ? '/404' : path))!; const ld = jsonLd(m); return `<head>${renderTags(headTags(m))}${ld ? jsonLdScript(ld) : ''}</head>`; }
@@ -70,8 +79,7 @@ function keyOf(name: string, a: Record<string, string>): string {
 type Head = { tags: Map<string, number>; ld: string[] };
 function headOf(html: string): Head {
   const ld = [...html.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map((m) => JSON.stringify(JSON.parse(m[1])));
-  const cut = html.search(/<\/head>|<div id="exact-root"|<body/);
-  let head = html.slice(0, cut < 0 ? html.length : cut).replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<noscript>[\s\S]*?<\/noscript>/g, '');
+  const head = bare(html);
   const tags = new Map<string, number>();
   const add = (k: string) => tags.set(k, (tags.get(k) ?? 0) + 1);
   const title = /<title>([^<]*)<\/title>/.exec(head);
@@ -122,7 +130,7 @@ const report = (label: string, lines: string[]) => { if (lines.length) { failed+
 for (const m of allPages()) {
   if (only.length && !only.includes(m.path)) continue;
   const lp = livePath(m.path);
-  const [l, o] = [await fetchLive(lp), await ours(m.path === '/404' ? '/this-page-does-not-exist' : m.path, htmlFile(m.path))];
+  const [l, o] = [await oldSite(lp), await ours(m.path === '/404' ? '/this-page-does-not-exist' : m.path, htmlFile(m.path))];
   const want = m.path === '/404' ? 404 : 200;
   if (o === undefined) { if (strict) report(m.path, ['  not built']); else skipped.push(m.path); continue; }
   // A page new on this site: the live site answers 404 for it until the site goes live; nothing to compare.
@@ -140,7 +148,7 @@ const files: [string, string, (s: string) => string][] = [
 ];
 for (const [path, generated, norm] of files) {
   if (only.length) continue;
-  const l = await fetchLive(path);
+  const l = await oldSite(path);
   const built = oursUrl ? await ours(path, path.slice(1)) : existsSync(join(oursDir, path.slice(1))) ? readFileSync(join(oursDir, path.slice(1)), 'utf8') : undefined;
   const text = built ?? generated;
   const a = norm(l.body.trim()).split('\n'), b = norm(text.trim()).split('\n');
@@ -163,5 +171,6 @@ for (const [path, generated, norm] of files) {
   }
   report(`${path}${built === undefined ? ' (generator output; not in the built tree)' : ''}`, lines);
 }
+if (refresh && !only.length) writeFileSync(KEPT, `${JSON.stringify(Object.fromEntries(Object.entries(kept).sort(([a], [b]) => (a < b ? -1 : 1))), null, 1)}\n`);
 console.log(`\n${ok} ok, ${failed} different${skipped.length ? `, ${skipped.length} not built (skipped): ${skipped.join(' ')}` : ''}`);
 process.exit(failed ? 1 : 0);
