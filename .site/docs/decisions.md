@@ -959,9 +959,7 @@ Nothing to see changes once the pictures are in (the launcher's four pages, a de
 different pixel in WebKit, and in Chrome none beyond the faint ones two loads of the same build differ by), and a slow
 line fills the screen sooner (perf.md).
 
-**Not done**: the runtime's own chunks (16 in the app, 22 on the site) are its lazily loaded parts, each imported by name,
-so merging them would change Exact's loader; the app's eight fonts stay files (`font-display: optional` needs them
-preloaded).
+The runtime's own chunks and the app's fonts, left out here, are D31's.
 
 ## D28. A GPU demo's pictures are one request (2026-12-23)
 
@@ -1127,3 +1125,59 @@ fonts are what gains. The plain names stay, revalidated, for whoever holds them.
 **The keyboard.** Exact now refuses a bound `interactive-widget`, so the app says `overlays-content` for every screen (the
 iPhone's behaviour, as before). On the web that would have written `interactive-widget=overlays-content` into the framed
 app's viewport for the first time; `compose.ts` takes it out again, so a phone's browser treats its keyboard as it did.
+
+## D31. The runtime's pieces in one script, the GPU module named by its content, the demos' fonts in the pack (2026-12-23)
+
+After D27 to D30 most of what a visit still asks for is Exact's own files: 13 to 15 scripts the first time, the GPU
+module again at every visit, 8 fonts for the ten demos that draw with one. Amends D27 and D28.
+
+**The runtime's pieces.** Exact cuts its runtime into pieces, imports each where it is first needed, and has every page
+prepare all of them as it starts (`modulepreload`): each was a request, and none was saved. `tools/pieces.ts`, on the
+composed tree, for the app and for the site, bundles them into one script and turns `import('./motion-….js')` into
+`import('./pieces-….js').then((m) => m.p7())`. A piece still runs when it is first asked for, and once.
+
+**Names.** A script served for good must never change under its name: a reader with the old text would ask for files that
+are gone. So every script compose rewrites is named by its new text, the entry, the runtime and the content's scripts by
+one hash of them all, since they name each other in a circle. The app's scripts that `tools/demos-web/{patches,optimize}.ts`
+rewrite kept their old name, so they were asked for again at every visit, and so was the app's module (`modules/index.js`),
+which Exact names without a hash: both have a name of their own now.
+
+**The GPU module** (`gpu-glue.js`, `gpu.js`, `gpu_bg.wasm`, the shaders) has plain names in Exact, so `/apps` asked for its
+15 files at every visit. `tools/gpu-names.ts` writes a copy of each named by its content, and points what loads them at
+the copies. The site's 12 shaders are one file, as the app's are. A page that was open during a deploy and draws its
+first surface afterwards asks by the last build's names: it gets today's files (a route after `filesystem`; the plain
+names stay for it). Not across a rollback to a build from before this one, which knows no such names: that page draws no
+new surface until it is loaded again.
+
+**The demos' fonts.** The host asks for every font the app bundles, first of all and at every address: by the pages'
+preloads, and again by their `@font-face` rules (Exact's `boot-fonts.js` loads each family a rule names). The preloads go,
+and the rules get `media="not all"`: off, but still there to be read, since `modules/web/index.js` finds a family by its
+file. The fonts are the last 230 KB of the launcher's pack, after its pictures, and each is the page's once it is in. A
+demo drawn before that asks for its own fonts alone, from their files: at its own address, and opened from the launcher
+while the pack is on its way (at 1.6 Mbps its text had its font 5 s late, now 0.6 to 1.1 s). Not as `optional`, which the
+rules say: while such a face loads, Safari's engine and Firefox draw its text in Times. If the pack cannot be had, the
+rules are switched on, as `swap`: an `optional` font that comes long after the first paint is never drawn (Chrome,
+Firefox). An eighth font was asked for that no demo draws with.
+
+A text drawn before its font is in changes to it once, where `optional` would have kept the fallback for the visit.
+
+**Requests** in Chrome, first / again, a page scrolled to its end (`tools/parity/requests.ts` holds the budgets):
+
+| page | D29 | D30 | now |
+|---|---|---|---|
+| `/demos` at 1440 | 56 / 28 | 50 / 27 | 16 / 7 |
+| the app on a phone | 28 / 11 | 27 / 4 | 7 / 1 |
+| `/` | 24 / 1 | 21 / 1 | 7 / 1 |
+| an article (`checkbox-interactions`) | 27 / 1 | 23 / 1 | 9 / 1 |
+| `/apps` | 41 / 16 | 38 / 16 | 13 / 1 |
+| `/articles` | 31 / 1 | 5 / 1 | 5 / 1 |
+
+`/demos` asks again for the framed app's files because its sandboxed frame has no HTTP cache in Chrome (D18).
+
+**Loud.** Each replacement must be found exactly as often as expected: an Exact that prepares its pieces, loads its GPU
+module or declares its fonts otherwise fails the compose, and so does a demo that names a font in a way not known here.
+`tools/parity/bundled-fonts.ts` opens the ten demos both ways, and one for each font without the pack, and asks Chrome
+what it draws each text with.
+
+**Not done.** A page's own code stays in chunks of its own, fetched as its link is reached for (D30). The pages a link's
+hover prepares ahead (D16) are requests too, and stay: they are what makes the site feel instant.

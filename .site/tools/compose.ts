@@ -19,6 +19,8 @@ import { patchDemos } from './demos-web/patches.ts';
 import { optimizeDemos } from './demos-web/optimize.ts';
 import { packLauncher } from './demos-web/launcher-pack.ts';
 import { packGpu } from './demos-web/gpu-pack.ts';
+import { mergePieces } from './pieces.ts';
+import { nameGpu } from './gpu-names.ts';
 import { EXACT_PLACEHOLDER_ICON, ICON_TAGS, renderTags } from './seo/metadata.ts';
 
 type Route = { src?: string; dest?: string; status?: number; headers?: Record<string, string>; handle?: string; continue?: boolean; has?: { type: string; key: string }[]; missing?: { type: string; key: string }[] };
@@ -112,8 +114,15 @@ const patched = patchDemos(join(staticDir, MOUNT.slice(1)));
 for (const { file, why } of patched) console.log(`compose: patched ${file}: ${why}`);
 // Lighter assets (tools/demos-web/optimize.ts); the files it rewrote are revalidated like the patched ones.
 patched.push(...(await optimizeDemos(join(staticDir, MOUNT.slice(1)))));
-// The launcher's wallpaper and icons in one request (tools/demos-web/launcher-pack.ts, decisions.md D27).
-const launcher = packLauncher(join(staticDir, MOUNT.slice(1)));
+// The GPU module's files named by their content, and the site's shaders in one file (tools/gpu-names.ts). Then the pieces
+// of Exact's runtime in one script, for the app and for the site, and every script whose text changed on the way named
+// anew (tools/pieces.ts, decisions.md D31): before anything below reads a script's name.
+const gpuNames = { app: nameGpu(join(staticDir, MOUNT.slice(1)), { shaders: false }), site: nameGpu(staticDir, { shaders: true }) };
+await mergePieces(join(staticDir, MOUNT.slice(1)), { changed: [...patched.map((p) => p.file), ...gpuNames.app.changed], unnamed: ['modules/index.js'] });
+await mergePieces(staticDir, { except: join(staticDir, MOUNT.slice(1)), changed: gpuNames.site.changed });
+// The launcher's wallpaper and icons, and the demos' fonts, in one request (tools/demos-web/launcher-pack.ts, decisions.md
+// D27, D31).
+const launcher = packLauncher(join(staticDir, MOUNT.slice(1)), demosRev);
 // Each GPU demo's pictures in one request (tools/demos-web/gpu-pack.ts, decisions.md D28).
 const gpu = packGpu(join(staticDir, MOUNT.slice(1)), demosRev);
 
@@ -192,16 +201,18 @@ function alternations(head: string, items: string[], tail: string, max = 3800) {
   if (cur.length) out.push(src(cur));
   return out;
 }
-// Content-named files may be cached for good (routes.json `files`; the demos' names are the converted ones,
-// tools/demos-web/optimize.ts).
-for (const [base, r] of [['/', siteRoutes], [BASE, readJson(join(staticDir, MOUNT.slice(1), 'routes.json'))]] as const) {
+// Content-named files may be cached for good (routes.json `files`, as composed: tools/demos-web/optimize.ts and
+// tools/pieces.ts give new names).
+for (const [base, dir] of [['/', staticDir], [BASE, join(staticDir, MOUNT.slice(1))]] as const) {
+  const r = readJson(join(dir, 'routes.json'));
   // A patched file's content no longer matches the hash in its name (tools/demos-web/patches.ts): it is revalidated
   // like any unnamed file, never cached for good, so a fix to the patch reaches every reader.
   const names = Object.values(r.files as Record<string, string>).filter((n) => n !== 'app.plan' && !(base === BASE && patched.some((p) => p.file === n)));
   for (const src of alternations(`^${esc(base)}`, names.map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
 }
-// The launcher's pack and the GPU demos': their names carry their content's hash.
-for (const src of alternations(`^${esc(BASE)}`, [launcher.file, ...gpu.files].map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
+// The launcher's pack, the GPU demos', and both GPU modules' files: their names carry their content's hash.
+for (const src of alternations(`^${esc(BASE)}`, [launcher.file, ...gpu.files, ...gpuNames.app.files].map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
+for (const src of alternations('^/', gpuNames.site.files.map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
 // The site's own files whose address names their bytes. By name, here and below: a header reaches a 404 too.
 const named = [{ type: 'query', key: 'v' }];
 {
@@ -237,6 +248,9 @@ for (const src of alternations('^', ['/manifest.json', ...pwa, `${BASE}manifest.
 routes.push({ src: `^${esc(MOUNT)}/\\.exact/gen/[0-9a-f]+/(.*)$`, dest: `${BASE}$1` });
 routes.push({ src: '^/\\.exact/gen/[0-9a-f]+/(.*)$', dest: '/$1' });
 routes.push({ handle: 'filesystem' });
+// A page that was open while a deploy went out asks for the GPU module, once it draws a surface, by the last build's
+// names: it is given today's files (tools/gpu-names.ts keeps them under their own names), revalidated.
+for (const [f, name] of [['gpu-glue.js', 'gpu-glue-[\\w-]{8}\\.js'], ['gpu.js', 'gpu-[\\w-]{8}\\.js'], ['gpu_bg.wasm', 'gpu_bg-[\\w-]{8}\\.wasm']]) for (const base of [BASE, '/']) routes.push({ src: `^${esc(base)}${name}$`, dest: `${base}${f}` });
 // Demos: every route is render=client: its shell; any other path inside the mount: the shell with 404.
 for (const r of demosRoutes.routes) if (!r.notfound) routes.push({ src: patternRe(BASE, r.pattern), dest: `${BASE}shell.html` });
 routes.push({ src: `^${esc(MOUNT)}/.*$`, dest: `${BASE}shell.html`, status: 404 });

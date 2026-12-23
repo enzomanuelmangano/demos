@@ -37,11 +37,11 @@ const args = process.argv.slice(2);
 const opt = (n: string) => { const i = args.indexOf(n); return i < 0 ? undefined : args[i + 1]; };
 const origin = (args[0]?.startsWith('http') ? args[0] : 'http://127.0.0.1:4310').replace(/\/$/, '');
 if (!/^http:\/\/(127\.0\.0\.1|localhost)(:|$)/.test(origin)) throw new Error(`requests: ${origin} is not a local server (tools/serve.ts)`);
-const BUDGET = { demos: 70, app: 40, again: 20 };
+const BUDGET = { demos: 20, app: 14, again: 4, page: 12 }; // page: a page of the site, all of it
 const PICTURE = /^\/demos\/app\/assets\/(?:app-icons\/|web\/home-wallpaper)/, PACK = /^\/demos\/app\/assets\/launcher-/;
 const SCRIPT = /^\/demos\/app\/app-[^/]+\.js$/, SENT = "(the app's script is sent)";
 // The site's pages, one of each kind, in one tab: how many of the site's pictures each may ask for the first time (the
-// tab's icon is the first page's). A return asks for none. The series before /articles: after it, the covers' file would
+// tab's icon is the first page's). A return asks for none, and for nothing but the page. The series before /articles: after it, the covers' file would
 // come from the cache, and a series that asks for it would not be counted.
 const PAGES: Record<string, number> = {
   '/': 1, '/series/thoughts': 3, '/articles': 0, '/articles/the-hidden-gems-of-react-native': 6, '/articles/checkbox-interactions': 0, '/apps': 1,
@@ -304,7 +304,7 @@ async function run(engine: Engine) {
     await tab.eval(`(async () => { for (let y = 0; y < document.scrollingElement.scrollHeight; y += 600) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 40)); } })()`);
     const drawn = await until(tab, `${SEEN}.every((i) => i.complete && i.naturalWidth > 1)`);
     await Bun.sleep(700); // what the page still asks for
-    return { drawn, pictures: seen.filter((p) => OF_THE_SITE.test(p)), covers: seen.filter((p) => COVERS.test(p)).length, own: seen.filter((p) => COVER.test(p)).length, on: await tab.eval<number>(`${SEEN}.length`) };
+    return { drawn, all: seen.length, pictures: seen.filter((p) => OF_THE_SITE.test(p)), covers: seen.filter((p) => COVERS.test(p)).length, own: seen.filter((p) => COVER.test(p)).length, on: await tab.eval<number>(`${SEEN}.length`) };
   };
   const site = await engine.tab(1440), leave = async () => { await site.goto('/robots.txt'); await Bun.sleep(300); };
   seen = [];
@@ -318,8 +318,9 @@ async function run(engine: Engine) {
     await leave();
     const b = await toItsEnd(site, path), [again, file] = engine.name === 'webkit' ? [most, grid] : [0, 0]; // a private session (above)
     await leave();
-    check(a.drawn && b.drawn && a.pictures.length <= most && a.covers === grid && b.pictures.length <= again && b.covers <= file,
-      `${engine.name} ${path}: ${a.on} pictures drawn, ${a.pictures.length} asked for (at most ${most}), ${a.covers} file of covers; again ${b.pictures.length} (at most ${again}), ${b.covers}`);
+    const whole = path.startsWith('/demos') ? BUDGET.demos : BUDGET.page, [left, back] = engine.name === 'webkit' ? [Infinity, Infinity] : [whole, path.startsWith('/demos') ? whole : 2];
+    check(a.drawn && b.drawn && a.pictures.length <= most && a.covers === grid && b.pictures.length <= again && b.covers <= file && a.all <= left && b.all <= back,
+      `${engine.name} ${path}: ${a.on} pictures drawn, ${a.pictures.length} asked for (at most ${most}), ${a.covers} file of covers, ${a.all} requests in all; again ${b.pictures.length} (at most ${again}), ${b.covers}, ${b.all}`);
     if (args.includes('--list')) console.log([...a.pictures, '-- again', ...b.pictures].map((p) => `       ${p}`).join('\n'));
   }
   await site.close();
