@@ -387,3 +387,19 @@ navigation, before / after:
   with its cover from 497 ms; before, it faded in empty and the cover appeared at 611 ms.
 - A series' page, whose covers still come from their own files, is as it was (`react-native-toolbelt`, medians of 5, first
   cover in: 593 / 591, 789 / 795, 593 / 592, 796 / 802).
+
+## 2026-12-23, Exact's own files in fewer requests (D30, D31): before (`4afc670`) against after
+
+The app on a phone (`/demos/app/` at 390) and `/demos` at 1440, cold in Chrome over HTTP/2, line and processor slowed by
+DevTools (4x), the three builds in turn. Medians, milliseconds from navigation: before / the new Exact alone (D30) / with
+D31. Nine runs at 9 Mbps, five at 1.6, seven of `/demos`; the machine was busy with other work, which slows all three.
+
+| page, line | the app is up | its first icon | a whole screen of icons | every icon |
+|---|---|---|---|---|
+| the app, 9 Mbps, 60 ms | 1550 / 1379 / 1048 | 1684 / 1496 / 1199 | 1775 / 1634 / 1408 | 2229 / 2068 / 1850 |
+| the app, 1.6 Mbps, 150 ms | 5287 / 4961 / 3403 | 5424 / 5027 / 3469 | 7571 / 6921 / 5461 | 9154 / 8600 / 7079 |
+
+`/demos` at 9 Mbps, 60 ms, the framed phone shown: 2938 / 2897 / 2485.
+
+Most of the last step is the fonts. All 8 were preloaded, 270 KB that nothing in the launcher draws with, and shared the
+line with the app's scripts: 1.4 s of a 1.6 Mbps line. They now follow the pictures.

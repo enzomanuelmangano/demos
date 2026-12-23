@@ -16,7 +16,7 @@
 // - Loud: a wallpaper or icon the app names no longer, an icon file it names that is missing or of another format, or a
 //   font that is declared, asked for or used otherwise fails the compose instead of quietly going back to a request per
 //   file. After a merge that touches the Demos app alone, .github/workflows/site-demos-web.yml tries it on the new
-//   artifact: bun tools/demos-web/launcher-pack.ts --dry-run <dist>
+//   artifact, as built: its fonts are not WOFF2 yet (optimize.ts). bun tools/demos-web/launcher-pack.ts --dry-run <dist>
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -32,7 +32,7 @@ const PAGES = ['index.html', 'shell.html'], RULES = '<style data-exact-faces>';
 /** The fonts demos draw text with: each as the page declares it, and each demo's families. */
 function fonts(dir: string, files: Record<string, string>, rev: string) {
   const page = readFileSync(join(dir, PAGES[0]), 'utf8');
-  const links = page.match(/<link rel="preload" href="[^"]+" as="font" type="font\/woff2" crossorigin>\n/g) ?? [];
+  const links = page.match(/<link rel="preload" href="[^"]+" as="font" type="font\/(?:woff2|ttf|otf)" crossorigin>\n/g) ?? [];
   const rules = new Map([...page.matchAll(/@font-face\{font-family:"([^"]+)";src:url\("([^"]+)"\);font-weight:([^;}]+);font-stretch:([^;}]+);font-style:([^;}]+);font-display:optional\}/g)]
     .map(([, family, file, weight, stretch, style]) => [file, { family, as: { weight, stretch, style } }]));
   const count = (text: string) => page.split(text).length - 1;
@@ -42,7 +42,7 @@ function fonts(dir: string, files: Record<string, string>, rev: string) {
   const { status, stdout, stderr } = spawnSync('git', ['grep', '-E', '(^font |family=)"', rev, '--', 'demos/*.contract'], { cwd: resolve(import.meta.dir, '../../..'), encoding: 'utf8', maxBuffer: 1 << 28 });
   if (status !== 0) throw new Error(`launcher pack: the demos' fonts at ${rev}: git grep: ${stderr?.trim() || `exit ${status}`}`);
   const lines = stdout.split('\n').filter(Boolean).map((l) => /^[^:]+:([^:]+):(.*)$/.exec(l)!).filter(([, , text]) => !/^\s*\/\//.test(text));
-  const declared = new Map(lines.flatMap(([, , text]) => [...text.matchAll(/^font "([^"]+)" = "([^"]+)"/g)].map((m) => [m[1], files[m[2].replace(/\.\w+$/, '.woff2')]])));
+  const declared = new Map(lines.flatMap(([, , text]) => [...text.matchAll(/^font "([^"]+)" = "([^"]+)"/g)].map((m) => [m[1], files[m[2].replace(/\.\w+$/, '.woff2')] ?? files[m[2]]])));
   for (const [name, file] of declared) if (!rules.has(file)) throw new Error(`launcher pack: the page declares no font from ${file ?? name}, which demos/env.contract names`);
   const demos = new Map<string, Set<string>>();
   for (const [, path, text] of lines) for (const [, name] of text.matchAll(/family="([^"]+)"/g)) {
@@ -72,7 +72,7 @@ export function packLauncher(dir: string, rev: string, dry = false): { file: str
   const pictures = paths.map(read), types = faces.map((f) => read(f.file)), pack = Buffer.concat([...pictures, ...types]);
   // launcher-pack.js tells the pack from another page in its place by these first bytes, whatever the file's name says.
   for (const [i, p] of paths.entries()) if (!['RIFF', '\x89PNG'].includes(pictures[i].toString('latin1', 0, 4))) throw new Error(`launcher pack: ${p} is neither WebP nor PNG`);
-  for (const [i, f] of faces.entries()) if (types[i].toString('latin1', 0, 4) !== 'wOF2') throw new Error(`launcher pack: ${f.file} is not WOFF2`);
+  for (const [i, f] of faces.entries()) if (!dry && types[i].toString('latin1', 0, 4) !== 'wOF2') throw new Error(`launcher pack: ${f.file} is not WOFF2`);
   const file = `assets/launcher-${createHash('sha256').update(pack).digest('hex').slice(0, 16)}.bin`;
   if (!dry) writeFileSync(join(dir, file), pack);
   const source = readFileSync(resolve(import.meta.dir, 'launcher-pack.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').trim();

@@ -74,7 +74,13 @@
     clearTimeout(timer);
     timer = waiting.size || next >= PACK.pictures.length ? setTimeout(() => line.abort(performance.now() > due ? new TypeError('launcher pack: frozen') : undefined), SILENCE) : 0;
   };
-  const own = () => { document.querySelector('style[data-exact-faces]').media = 'all'; }; // the fonts from their own files
+  // The fonts from their own files. An `optional` one that comes this late is never drawn (Chrome, Firefox).
+  const own = () => {
+    const rules = document.querySelector('style[data-exact-faces]');
+    if (rules.media === 'all') return;
+    rules.textContent = rules.textContent.replaceAll('font-display:optional', 'font-display:swap');
+    rules.media = 'all';
+  };
   const arrived = ([name, , more], bytes) => {
     const type = TYPES[String.fromCharCode(...bytes.subarray(0, 4))];
     // A network's filter may answer with a page of its own, and a 200.
@@ -141,8 +147,9 @@
   if (location.pathname === base.pathname) new PerformanceObserver((list, all) => {
     if (list.getEntries().some((e) => e.name.endsWith(PACK.app))) { all.disconnect(); load(); }
   }).observe({ type: 'resource', buffered: true });
+  // Not `optional`, as the fonts' rules say: Safari's engine and Firefox draw such a face's text in Times while it loads.
   else for (const [family, , as, path] of PACK.fonts) if (PACK.demos.some(([slug, ...its]) => location.pathname.endsWith(`/${slug}`) && its.includes(family))) {
-    const face = new FontFace(family, `url(${base.href + path})`, { ...as, display: 'optional' }); // as its rule says
+    const face = new FontFace(family, `url(${base.href + path})`, as);
     document.fonts.add(face);
     face.load().catch(() => {});
   }

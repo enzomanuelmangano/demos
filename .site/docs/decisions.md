@@ -1128,8 +1128,8 @@ app's viewport for the first time; `compose.ts` takes it out again, so a phone's
 
 ## D31. The runtime's pieces in one script, the GPU module named by its content, the demos' fonts in the pack (2026-12-23)
 
-After D27 to D30 no page asks for a picture twice, and what is left is Exact's own files: 13 to 15 scripts at every first
-visit, the GPU module again at every visit, 8 fonts that ten demos use. Amends D27 and D28.
+After D27 to D30 most of what a visit still asks for is Exact's own files: 13 to 15 scripts the first time, the GPU
+module again at every visit, 8 fonts for the ten demos that draw with one. Amends D27 and D28.
 
 **The runtime's pieces.** Exact cuts its runtime into pieces, imports each where it is first needed, and has every page
 prepare all of them as it starts (`modulepreload`): each was a request, and none was saved. `tools/pieces.ts`, on the
@@ -1138,25 +1138,28 @@ composed tree, for the app and for the site, bundles them into one script and tu
 
 **Names.** A script served for good must never change under its name: a reader with the old text would ask for files that
 are gone. So every script compose rewrites is named by its new text, the entry, the runtime and the content's scripts by
-one hash of them all, since they name each other in a circle. The app's scripts that D27's tools rewrote kept their old
-name, and were asked for again at every visit; the same now holds for the app's module (`modules/index.js`), which Exact
-names without a hash.
+one hash of them all, since they name each other in a circle. The app's scripts that `tools/demos-web/{patches,optimize}.ts`
+rewrite kept their old name, so they were asked for again at every visit, and so was the app's module (`modules/index.js`),
+which Exact names without a hash: both have a name of their own now.
 
 **The GPU module** (`gpu-glue.js`, `gpu.js`, `gpu_bg.wasm`, the shaders) has plain names in Exact, so `/apps` asked for its
 15 files at every visit. `tools/gpu-names.ts` writes a copy of each named by its content, and points what loads them at
 the copies. The site's 12 shaders are one file, as the app's are. A page that was open during a deploy and draws its
 first surface afterwards asks by the last build's names: it gets today's files (a route after `filesystem`; the plain
-names stay for it).
+names stay for it). Not across a rollback to a build from before this one, which knows no such names: that page draws no
+new surface until it is loaded again.
 
 **The demos' fonts.** The host asks for every font the app bundles, first of all and at every address: by the pages'
 preloads, and again by their `@font-face` rules (Exact's `boot-fonts.js` loads each family a rule names). The preloads go,
 and the rules get `media="not all"`: off, but still there to be read, since `modules/web/index.js` finds a family by its
 file. The fonts are the last 230 KB of the launcher's pack, after its pictures, and each is the page's once it is in. At a
-demo's own address the script asks for that demo's fonts alone, as `optional`, which is what the rules say. If the pack
-cannot be had, the rules are switched on. An eighth font was asked for that no demo draws with.
+demo's own address the script asks for that demo's fonts alone. Not as `optional`, which the rules say: while such a face
+loads, Safari's engine and Firefox draw its text in Times. If the pack cannot be had, the rules are switched on, as `swap`:
+an `optional` font that comes long after the first paint is never drawn (Chrome, Firefox). An eighth font was asked for
+that no demo draws with.
 
-A text drawn before its font is in changes to it once, where `optional` would have kept the fallback for the visit. It
-takes a demo opened within the seconds the pack needs.
+A text drawn before its font is in changes to it once, where `optional` would have kept the fallback for the visit: a demo
+opened within the seconds the pack needs, or one whose own file comes late.
 
 **Requests** in Chrome, first / again, a page scrolled to its end (`tools/parity/requests.ts` holds the budgets):
 
@@ -1173,7 +1176,8 @@ takes a demo opened within the seconds the pack needs.
 
 **Loud.** Each replacement must be found exactly as often as expected: an Exact that prepares its pieces, loads its GPU
 module or declares its fonts otherwise fails the compose, and so does a demo that names a font in a way not known here.
-`tools/parity/bundled-fonts.ts` opens the ten demos both ways and measures every text in its own font.
+`tools/parity/bundled-fonts.ts` opens the ten demos both ways, and one for each font without the pack, and asks Chrome
+what it draws each text with.
 
 **Not done.** A page's own code stays in chunks of its own, fetched as its link is reached for (D30). The pages a link's
 hover prepares ahead (D16) are requests too, and stay: they are what makes the site feel instant.
