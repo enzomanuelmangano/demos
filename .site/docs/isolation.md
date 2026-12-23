@@ -157,10 +157,16 @@ sandboxed frame of `/demos/app/`, both ends small and guarded:
   and writes only the frame's own scrollers and posts nothing. A compose-time patch (`tools/demos-web/patches.ts`) lets
   the app's own pans (the pages, the pull to search, a card's close) hear the lift it dispatches when a drag leaves the
   phone's screen (the frame's pointer is not captured across it). Checked by `tools/parity/mouse-scroll.ts`.
-- **The launcher's pictures come from one file** (`.site/tools/demos-web/launcher-pack.{ts,js}`, D27): inlined before the
-  bridge, framed or not. It gives the app's `<img>`s of the packed paths a `blob:` URL (four methods and three properties of
-  `HTMLImageElement.prototype`, in that document only), reads nothing else and posts nothing; the app's sources and
-  its iOS build keep their files, and the script falls back to them. Checked by `tools/parity/requests.ts`.
+- **The launcher's pictures and the demos' fonts come from one file** (`.site/tools/demos-web/launcher-pack.{ts,js}`, D27,
+  D31): inlined before the bridge, framed or not. It gives the app's `<img>`s of the packed paths a `blob:` URL (four
+  methods and three properties of `HTMLImageElement.prototype`, in that document only), adds the fonts to the document
+  (the page's own rules for them are off until the file cannot be had), reads nothing else and posts nothing; the app's
+  sources and its iOS build keep their files, and the script falls back to them. The compose reads which demos draw with
+  which font from the app's contracts, and writes nothing there. Checked by `tools/parity/requests.ts` and
+  `tools/parity/bundled-fonts.ts`.
+- **Exact's pieces are one script, and what had no hash in its name has one** (`.site/tools/{pieces,gpu-names}.ts`, D31):
+  on the composed copy of the app's build, as on the site's. Checked by the compose itself, which fails on a build it does
+  not know.
 - **A GPU demo's pictures come from one file** (`.site/tools/demos-web/gpu-pack.{ts,js}`, D28): inlined after the
   launcher's, framed or not. It wraps the document's `fetch` and answers only the host's own asks for the packed pieces
   (their exact addresses, with nothing but a signal); everything else goes to the browser's `fetch` untouched. It hears

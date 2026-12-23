@@ -1,54 +1,67 @@
 #!/usr/bin/env bun
-// A demo's text drawn by the app's web module in one of the app's own fonts (`rolling-count … family="FiraCode-Regular"`,
-// ../modules/web/index.js) is drawn in it: the module finds the face by its file's name, which the build decides
-// (docs/decisions.md D30). When it does not, the text is there in the system's font, and nothing says so.
+// A demo's text in one of the app's own fonts is drawn in it, and a visit asks for no font but those it draws with. When
+// either fails the text is there, in the system's font, and nothing says so:
+// - The web module finds a view's face by its file's name, which the build decides (`rolling-count … family=
+//   "FiraCode-Regular"`, ../modules/web/index.js; docs/decisions.md D30).
+// - The launcher's pack brings the fonts (tools/demos-web/launcher-pack.js, D31): opened from the launcher a demo asks for
+//   none, and at its own address for its own alone.
 //   bun tools/parity/bundled-fonts.ts <origin> [--port p]
-// Every demo whose contract names such a family is opened; each of its views must use a face the page declares, from that
-// font's file, loaded. A demo that draws such a view on the iPhone only is named and passed over.
-import { readdirSync, readFileSync, existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+// Every demo the pack lists is opened both ways. Each text whose family is one of the app's needs that family's face
+// loaded, and each such view the face of the file its contract names. A demo that draws its text on the iPhone only, or
+// once it is used, is named and passed over; the fonts it asks for are counted all the same.
 import { launch, newPage } from './cdp.ts';
 
 const args = process.argv.slice(2), origin = args[0];
 if (!origin?.startsWith('http')) { console.error('usage: bun tools/parity/bundled-fonts.ts <origin> [--port p]'); process.exit(2); }
-const demos = resolve(import.meta.dir, '../../../demos'), named = new Set<string>();
-for (const slug of readdirSync(demos)) {
-  const file = join(demos, slug, `${slug}.contract`);
-  if (!existsSync(file)) continue;
-  if (/^(?![ \t]*\/\/).*\srolling-count\s.*\sfamily="/m.test(readFileSync(file, 'utf8'))) named.add(slug);
-}
-if (!named.size) throw new Error('bundled-fonts: no demo names a bundled font any more: this check has nothing to check');
+const found = /const PACK = (\{.*?\}), index = /.exec(await (await fetch(`${origin}/demos/app/`)).text());
+if (!found) throw new Error('bundled-fonts: no pack with fonts in /demos/app/: tools/demos-web/launcher-pack.ts writes it otherwise now');
+const pack: { pictures: unknown[]; fonts: [string, number, object, string][]; demos: string[][] } = JSON.parse(found[1]);
+const fileOf = new Map(pack.fonts.map(([family, , , path]) => [family, path.split('/').pop()!]));
 
-// Each view's text: its props' family, the first family it is drawn with, and that face's file and state.
-const READ = `[...document.querySelectorAll('rolling-count')].map((e) => {
-  const asked = JSON.parse(e.getAttribute('data-nativeviewprops') || '{}').family, text = e.shadowRoot && e.shadowRoot.querySelector('.t');
-  if (!asked || !text) return null;
-  const family = getComputedStyle(text).fontFamily.split(',')[0].replace(/["']/g, '');
-  const rule = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules]; } catch { return []; } }).find((r) => r instanceof CSSFontFaceRule && r.style.getPropertyValue('font-family').replace(/["']/g, '') === family);
-  const face = [...document.fonts].find((f) => f.family.replace(/["']/g, '') === family);
-  return { asked, family, file: rule ? /fonts\\/([^"')]+)/.exec(rule.style.getPropertyValue('src'))?.[1] : null, status: face ? face.status : null, text: text.textContent };
-}).filter(Boolean)`;
+// Each text, shadow trees included: its family, that family's face, and what the view asked for.
+const READ = `(() => { const out = [], bare = (s) => s.replace(/["']/g, ''), faces = [...document.fonts], rules = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules]; } catch { return []; } }).filter((r) => r instanceof CSSFontFaceRule);
+  const walk = (root, asked) => { for (const e of root.querySelectorAll('*')) {
+    if (e.shadowRoot) walk(e.shadowRoot, e.localName === 'rolling-count' ? JSON.parse(e.getAttribute('data-nativeviewprops') || '{}').family : null);
+    if (![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) || !e.getClientRects().length) continue;
+    const family = bare(getComputedStyle(e).fontFamily.split(',')[0]), rule = rules.find((r) => bare(r.style.getPropertyValue('font-family')) === family);
+    if (!asked && !family.startsWith('ExactPlanStack')) continue;
+    out.push({ text: e.textContent.slice(0, 20), family, asked: asked || null, file: rule ? /fonts\\/([^"')]+)/.exec(rule.style.getPropertyValue('src'))[1] : null, loaded: faces.some((f) => bare(f.family) === family && f.status === 'loaded') });
+  } };
+  walk(document, null); return out; })()`;
+const TAP = (id: string) => `(() => { const e = [...document.querySelectorAll('[data-testid=${JSON.stringify(id)}]')].filter((e) => e.getBoundingClientRect().width).pop(); if (!e) return false; const r = e.getBoundingClientRect(), at = { bubbles: true, cancelable: true, composed: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0 };
+  e.dispatchEvent(new PointerEvent('pointerdown', { ...at, buttons: 1 })); e.dispatchEvent(new PointerEvent('pointerup', at)); e.dispatchEvent(new MouseEvent('click', at)); return true; })()`;
+const READY = `[...document.images].filter((i) => i.currentSrc.startsWith('blob:') && i.complete).length >= ${pack.pictures.length - 10} && [...document.fonts].filter((f) => f.status === 'loaded').length >= ${pack.fonts.length}`;
+
 const at = args.indexOf('--port'), { cdp, kill } = await launch({ port: at < 0 ? 9340 : Number(args[at + 1]) });
-let failed = 0, checked = 0;
-for (const slug of named) {
-  const page = await newPage(cdp, 390);
-  await page.goto(`${origin}/demos/app/demo/${slug}`);
-  const right = (v: any) => v.family.startsWith('ExactPlanStack') && v.file?.startsWith(v.asked) && v.status === 'loaded';
-  let views: any[] = [];
-  // The demo is up, then a while for a view to come and its face to load.
-  const up = `!!document.querySelector('[data-testid=${JSON.stringify(slug)}]')`; let since = 0;
-  for (const t = Date.now(); Date.now() - t < 30000 && !(since && Date.now() - since > 5000); await Bun.sleep(200)) {
-    if (!since && await page.eval<boolean>(up).catch(() => false)) since = Date.now();
-    views = await page.eval<any[]>(READ).catch(() => []);
-    if (views.length && views.every(right)) break;
+let failed = 0, texts = 0, views = 0;
+async function open(slug: string, own: string[], launcher: boolean) {
+  const page = await newPage(cdp, 390), asked: string[] = [];
+  page.on((e) => { if (e.method === 'Network.requestWillBeSent' && /^http.*\.(woff2?|ttf|otf)$/.test(e.params.request.url)) asked.push(e.params.request.url.split('/').pop()!); });
+  const until = async (x: string, ms: number) => { for (const t = Date.now(); Date.now() - t < ms; await Bun.sleep(150)) if (await page.eval<boolean>(x).catch(() => false)) return true; return false; };
+  let up = true;
+  if (launcher) {
+    await page.goto(`${origin}/demos/app/`);
+    up = await until(READY, 30000) && (await Bun.sleep(500), await page.eval<boolean>(TAP(`icon-${slug}`)));
+  } else await page.goto(`${origin}/demos/app/demo/${slug}`);
+  up &&= await until(`!!document.querySelector('[data-testid=${JSON.stringify(slug)}], [data-testid=${JSON.stringify(`demo-${slug}`)}]')`, 30000);
+  type Text = { text: string; family: string; asked: string | null; file: string | null; loaded: boolean };
+  const right = (t: Text) => t.loaded && (!t.asked || !!t.file?.startsWith(t.asked));
+  // The demo is up, then a while for a text to come and its face to load.
+  let all: Text[] = [];
+  for (const t = Date.now(); up && Date.now() - t < 5000; await Bun.sleep(200)) {
+    all = await page.eval<Text[]>(READ).catch(() => []);
+    if (all.length && all.every(right) && Date.now() - t > 1500) break;
   }
-  const wrong = views.filter((v) => !right(v));
-  if (views.length) checked++;
-  if (wrong.length || !since) failed++;
-  console.log(!since ? `FAIL ${slug}: did not open` : !views.length ? `     ${slug}: no such view on the web` : wrong.length ? `FAIL ${slug}: ${wrong.length} of ${views.length} views drawn otherwise: ${JSON.stringify(wrong[0])}` : `ok   ${slug}: ${views.length} views (${[...new Set(views.map((v) => v.file))].join(', ')})`);
+  const wrong = all.filter((t) => !right(t)), files = [...new Set(asked)].sort(), due = launcher ? [] : own.map((family) => fileOf.get(family)!).sort();
+  const ok = up && !wrong.length && files.join() === due.join() && asked.length === files.length;
+  texts += all.length; views += all.filter((t) => t.asked).length;
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${slug}, ${launcher ? 'from the launcher' : 'at its own address'}: ${!up ? 'did not open' : `${all.length ? `${all.length} texts${wrong.length ? `, ${wrong.length} drawn otherwise: ${JSON.stringify(wrong[0])}` : ''}` : 'no such text yet'}; fonts asked for: ${asked.join(', ') || 'none'}${files.join() === due.join() ? '' : `, ${due.join(', ') || 'none'} expected`}`}`);
   await page.close();
 }
+const jobs = pack.demos.flatMap(([slug, ...own]) => [false, true].map((launcher) => () => open(slug, own, launcher)));
+await Promise.all([1, 2, 3].map(async () => { for (let job; (job = jobs.shift());) await job(); }));
 kill();
-if (!checked) { console.log('FAIL no demo draws a view in a bundled font on the web any more: nothing was checked'); failed++; }
-console.log(failed ? 'bundled-fonts: FAILED' : `bundled-fonts: every view of ${checked} demo${checked > 1 ? 's' : ''} in its own font`);
+if (!texts || !views) { console.log(`FAIL ${texts} texts and ${views} of the module's views in a bundled font: one of them is not checked any more`); failed++; }
+console.log(failed ? 'bundled-fonts: FAILED' : `bundled-fonts: ${texts} texts of ${pack.demos.length} demos, each in its own font`);
 process.exit(failed ? 1 : 0);
