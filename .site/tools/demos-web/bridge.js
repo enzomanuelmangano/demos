@@ -109,7 +109,7 @@
     // deployment). `boot` at once: a new document in this frame, whose page clears its `ready` (one window's messages
     // arrive in order, so a boot never lands after its own ready). `ready` once the launcher answers and shows what
     // the still showed: the pager is driven, and every image on screen (the wallpaper, the first page's icons) has
-    // loaded; the page shows the frame then, not on its timer (load + 800 ms, which waits for every icon of every page).
+    // loaded; the page shows the frame then, not on its timer (load + 10 s: a fallback for an app that never says it).
     try { window.parent.postMessage({ demos: 'boot' }, HOME); } catch {}
     {
       const t0 = performance.now();

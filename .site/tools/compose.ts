@@ -17,6 +17,7 @@ import { ALIASES, DEMO_POSTS, LEGACY_DEMO_POSTS, NOT_IN_APP } from './demos-web/
 import { demosHead } from './demos-web/head.ts';
 import { patchDemos } from './demos-web/patches.ts';
 import { optimizeDemos } from './demos-web/optimize.ts';
+import { packLauncher } from './demos-web/launcher-pack.ts';
 import { EXACT_PLACEHOLDER_ICON, ICON_TAGS, renderTags } from './seo/metadata.ts';
 
 type Route = { src?: string; dest?: string; status?: number; headers?: Record<string, string>; handle?: string; continue?: boolean };
@@ -110,6 +111,8 @@ const patched = patchDemos(join(staticDir, MOUNT.slice(1)));
 for (const { file, why } of patched) console.log(`compose: patched ${file}: ${why}`);
 // Lighter assets (tools/demos-web/optimize.ts); the files it rewrote are revalidated like the patched ones.
 patched.push(...(await optimizeDemos(join(staticDir, MOUNT.slice(1)))));
+// The launcher's wallpaper and icons in one request (tools/demos-web/launcher-pack.ts, decisions.md D27).
+const launcher = packLauncher(join(staticDir, MOUNT.slice(1)));
 
 // The /demos/app/ head: /demos's title, description and share card (a CI-only overlay of the built HTML, never of the
 // tracked demos sources). The page is one shell for every demos route.
@@ -128,7 +131,9 @@ const mouseScroll = readFileSync(join(site, 'tools/demos-web/mouse-scroll.js'), 
 if (mouseScroll.includes('</script')) throw new Error('compose: the mouse scroll cannot be inlined');
 // The app's demos that have an article: the framed app's menus offer "Read article" for these alone (D25).
 const articles = `window.__reactiiveArticles=${JSON.stringify(DEMO_POSTS.map((d) => d.app))};`;
-const bridgeScript = `<script>${articles}${bridge}</script><script>${keyboard}</script><script>${mouseScroll}</script>`;
+// First of all, the script that serves the launcher's pictures from their pack: it starts the download, and is there
+// before anything makes an <img>.
+const bridgeScript = `<script>${launcher.script}</script><script>${articles}${bridge}</script><script>${keyboard}</script><script>${mouseScroll}</script>`;
 for (const page of ['index.html', 'shell.html']) {
   const p = join(staticDir, MOUNT.slice(1), page);
   const html = readFileSync(p, 'utf8');
@@ -186,8 +191,13 @@ for (const [base, r] of [['/', siteRoutes], [BASE, demosRoutes]] as const) {
   const names = Object.values(r.files as Record<string, string>).filter((n) => n !== 'app.plan' && !(base === BASE && patched.some((p) => p.file === n)));
   for (const src of alternations(`^${esc(base)}`, names.map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
 }
+// The launcher's pack: its name carries its content's hash.
+routes.push({ src: `^${esc(BASE + launcher.file)}$`, headers: immutable, continue: true });
 // The site's fonts: their URLs carry a content hash (?v=, tools/head.ts), so they may be cached for good.
 routes.push({ src: '^/assets/fonts/.*$', headers: immutable, continue: true });
+// The tab's and home screen's icons and the manifests, kept for a day: Chrome asks for the tab's icon again at every
+// in-app navigation, a demo's open and close included (a 304 each time).
+for (const src of ['^/favicon\\.ico$', '^/pwa/.*$', '^/manifest\\.json$', `^${esc(BASE)}(?:assets/icon\\.png|manifest\\.json)$`]) routes.push({ src, headers: { 'cache-control': 'public, max-age=86400' }, continue: true });
 // A build's generation prefix (/.exact/gen/<id>/…) names the files of that build.
 routes.push({ src: `^${esc(MOUNT)}/\\.exact/gen/[0-9a-f]+/(.*)$`, dest: `${BASE}$1` });
 routes.push({ src: '^/\\.exact/gen/[0-9a-f]+/(.*)$', dest: '/$1' });

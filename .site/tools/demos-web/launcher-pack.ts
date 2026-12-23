@@ -1,0 +1,34 @@
+// The launcher's pictures (its wallpaper and every demo's icon) as one file, and the script that serves them from it
+// (docs/decisions.md D27). Applied by tools/compose.ts to its copy of the artifact, after tools/demos-web/optimize.ts;
+// the Demos app's sources and its iOS build keep their files, and so does the deploy: the script falls back to them,
+// and an app-*.js a browser kept from an earlier build still asks for them.
+// - The pack is the pictures' bytes end to end, in the order the launcher needs them: the wallpaper, then the icons as
+//   the app lists its demos (page by page), so a slow connection fills the first page first.
+// - Its name carries its content's hash: compose.ts serves it `immutable`, and a page can never read another build's.
+// - Loud: a wallpaper or icon the app names no longer, or an icon file it names that is missing, fails the compose
+//   instead of quietly going back to a request per picture.
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+const WALLPAPER = 'assets/web/home-wallpaper.webp';
+/** The app's icon for a slug it does not know (app.contract demoOf): named, never shipped. */
+const PLACEHOLDER = 'assets/app-icons/_placeholder.png';
+
+export function packLauncher(dir: string): { file: string; script: string } {
+  const app = readFileSync(join(dir, JSON.parse(readFileSync(join(dir, 'routes.json'), 'utf8')).files['app.js']), 'utf8');
+  if (!app.includes(WALLPAPER)) throw new Error(`launcher pack: the app no longer names ${WALLPAPER}`);
+  const icons = [...new Set([...app.matchAll(/assets\/app-icons\/[a-z0-9_-]+\.(?:webp|png)/g)].map((m) => m[0]))].filter((p) => p !== PLACEHOLDER);
+  if (icons.length < 100) throw new Error(`launcher pack: the app names ${icons.length} icons: they are referenced otherwise now`);
+  const paths = [WALLPAPER, ...icons];
+  for (const p of paths) if (!existsSync(join(dir, p))) throw new Error(`launcher pack: the app names ${p}, which the build lacks`);
+  const pictures = paths.map((p) => readFileSync(join(dir, p))), pack = Buffer.concat(pictures);
+  const file = `assets/launcher-${createHash('sha256').update(pack).digest('hex').slice(0, 16)}.bin`;
+  writeFileSync(join(dir, file), pack);
+  const source = readFileSync(resolve(import.meta.dir, 'launcher-pack.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').trim();
+  if (!source.includes("'__LAUNCHER_PACK__'")) throw new Error('launcher pack: launcher-pack.js lost its placeholder');
+  const script = source.replace("'__LAUNCHER_PACK__'", () => JSON.stringify({ file, index: paths.map((p, i) => [p, pictures[i].length]) }));
+  if (script.includes('</script')) throw new Error('launcher pack: the script cannot be inlined');
+  console.log(`compose: launcher pack ${file}: ${paths.length} pictures, ${Math.round(pack.length / 1024)} KB, one request`);
+  return { file, script };
+}

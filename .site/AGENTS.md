@@ -47,5 +47,8 @@ This is the reactiive.io website, an Exact app in a dot directory of the Demos r
   `.content/`; outputs live in `.out/` and `.vercel/` (dot directories are never captured).
 - **Links to the Demos app are relative** (`/demos/`, `/demos/demo/<slug>`): a same-origin path the site declares no
   route for is the browser's, so it leaves this app's runtime. Never hard-code `https://reactiive.io/demos`.
+- **Measure locally.** The host counts every request, a 304 included, and a page is dozens of them: run `tools/parity/*`
+  against `bun tools/serve.ts <composed tree>`, and shoot a live site once, into `.out/`, when a reference is needed.
+  `tools/parity/requests.ts` keeps what a visit asks for within its budget (`docs/decisions.md` D27).
 - **Env-dependent features are stubbed** (`docs/stubs.md`); no secret is read by any build here.
 - **Never deploy or publish** from an agent session: no `vercel deploy`, no `exact share`.
