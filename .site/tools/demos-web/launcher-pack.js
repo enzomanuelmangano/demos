@@ -11,7 +11,7 @@
    file, which stays deployed. */
 (function () {
   const PACK = '__LAUNCHER_PACK__'; // { file, app: the app's own script, index: [[path, bytes], …] }
-  const TYPES = { webp: ['image/webp', 'RIFF'], png: ['image/png', '\x89PNG'] }, SILENCE = 45000; // type, first bytes
+  const TYPES = { RIFF: 'image/webp', '\x89PNG': 'image/png' }, SILENCE = 45000; // by a picture's first bytes
   // One transparent pixel, what a waiting <img> holds: with no source at all, every browser outlines its box.
   const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
   const base = new URL('.', document.baseURI), packed = new Set(PACK.index.map(([path]) => path));
@@ -65,9 +65,9 @@
     timer = waiting.size ? setTimeout(() => cancel.abort(), SILENCE) : 0;
   };
   const arrived = (path, bytes) => {
-    const [type, first] = TYPES[path.slice(path.lastIndexOf('.') + 1)];
+    const type = TYPES[String.fromCharCode(...bytes.subarray(0, 4))];
     // A network's filter may answer with a page of its own, and a 200.
-    if (String.fromCharCode(...bytes.subarray(0, 4)) !== first) throw new Error(`launcher pack: ${path} is not ${type}`);
+    if (!type) throw new Error(`launcher pack: no picture where ${path} should be`);
     urls.set(path, URL.createObjectURL(new Blob([bytes], { type })));
     for (const [el, wait] of [...waiting]) if (wait.path === path) write(el, path);
   };

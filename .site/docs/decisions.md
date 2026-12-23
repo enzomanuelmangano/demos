@@ -912,7 +912,7 @@ The name is the content's, so it is served `immutable`, and a page can never rea
   way. An image whose bytes are not in yet makes no request, draws nothing and answers as a loading one (`src`,
   `currentSrc`, `complete`, no `load`), so the app, its runtime and the bridge's `ready` need no change. It holds one
   transparent pixel meanwhile: with no source at all, every browser outlines the image's box, and a slow line showed a
-  grid of empty boxes. (Firefox answers a `decode()`, and once in thousands a `load`, for that pixel: the app decodes
+  grid of empty boxes. (Firefox answers a `decode()`, and very rarely a `load`, for that pixel: the app decodes
   these pictures ahead without waiting for the answer, and listens to none of their `load`s.)
 - **It is asked for when the app's own script is in**, not at once. The host shares a line equally between the files it
   sends, whatever their priority (measured through a 1.6 Mbps pipe: a low-priority file held a high-priority one back as
@@ -925,9 +925,9 @@ The name is the content's, so it is served `immutable`, and a page can never rea
   from an earlier build asks for the files too.
 - **What it costs**: one new or changed icon renames the pack, so a returning phone downloads all of it again, once
   (774 KB), where it asked 107 times and downloaded the one.
-- **Loud.** The compose fails when the app no longer names the wallpaper, names fewer than 100 icons, or names one the
-  build lacks, instead of quietly going back to a request per picture. A change to the Demos app alone is tried after its
-  merge (site-demos-web.yml).
+- **Loud.** The compose fails when the app no longer names the wallpaper, names fewer than 100 icons, or names one
+  that the build lacks or that is neither WebP nor PNG, instead of quietly going back to a request per picture. A change
+  to the Demos app alone is tried after its merge (site-demos-web.yml).
 - **The page's fallback timer is 60 s** after the frame's load (it was 800 ms). The frame's `load` used to wait for every
   picture; it no longer does, and on a slow line 800 ms showed a phone with 29 of its 50 pictures. The phone shows when
   the app says `ready`, which waits for every picture on screen; the timer is for an app that never says it, so it is as
@@ -936,8 +936,8 @@ The name is the content's, so it is served `immutable`, and a page can never rea
 The tab's icon and the manifests are kept for a day (`compose.ts`): Chrome asked for the tab's icon again at every in-app
 navigation, a demo's open and close included.
 
-Requests, counted by `tools/parity/requests.ts` (site-compose.yml runs it on every site PR: it fails over budget, or if a
-picture is asked for by itself):
+Requests, counted by `tools/parity/requests.ts` (site-compose.yml runs it on every site PR: it fails over budget, if a
+picture is asked for by itself or is not its own file's, or if the pack is asked for before the app's script is in):
 
 | visit | before | after |
 |---|---|---|
@@ -948,7 +948,8 @@ picture is asked for by itself):
 | the app on a phone, again in a new tab (counted by hand): Chrome / Safari's engine | 120 / 119 | 11 / 11 |
 
 Nothing to see changes once the pictures are in (the launcher's four pages, a demo's return to it, the framed phone: no
-different pixel in Chrome or WebKit), and a slow line fills the screen sooner (perf.md).
+different pixel in WebKit, and in Chrome none beyond the faint ones two loads of the same build differ by), and a slow
+line fills the screen sooner (perf.md).
 
 **Not done**: the runtime's own chunks (16 in the app, 22 on the site) are its lazily loaded parts, each imported by name,
 so merging them would change Exact's loader; the app's eight fonts stay files (`font-display: optional` needs them

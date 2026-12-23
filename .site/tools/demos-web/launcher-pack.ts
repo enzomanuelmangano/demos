@@ -5,9 +5,10 @@
 // - The pack is the pictures' bytes end to end, in the order the launcher needs them: the first page's icons, the
 //   wallpaper (a third of the pack), the other icons as the app lists its demos, so a slow line fills the first page first.
 // - Its name carries its content's hash: compose.ts serves it `immutable`, and a page can never read another build's.
-// - Loud: a wallpaper or icon the app names no longer, or an icon file it names that is missing, fails the compose
-//   instead of quietly going back to a request per picture. After a merge that touches the Demos app alone,
-//   .github/workflows/site-demos-web.yml tries it on the new artifact: bun tools/demos-web/launcher-pack.ts --dry-run <dist>
+// - Loud: a wallpaper or icon the app names no longer, or an icon file it names that is missing or of another format,
+//   fails the compose instead of quietly going back to a request per picture. After a merge that touches the Demos app
+//   alone, .github/workflows/site-demos-web.yml tries it on the new artifact:
+//   bun tools/demos-web/launcher-pack.ts --dry-run <dist>
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -26,6 +27,8 @@ export function packLauncher(dir: string, dry = false): { file: string; script: 
   const paths = [...icons.slice(0, FIRST_PAGE), WALLPAPER, ...icons.slice(FIRST_PAGE)];
   for (const p of paths) if (!existsSync(join(dir, p))) throw new Error(`launcher pack: the app names ${p}, which the build lacks`);
   const pictures = paths.map((p) => readFileSync(join(dir, p))), pack = Buffer.concat(pictures);
+  // launcher-pack.js tells the pack from another page in its place by these first bytes, whatever the file's name says.
+  for (const [i, p] of paths.entries()) if (!['RIFF', '\x89PNG'].includes(pictures[i].toString('latin1', 0, 4))) throw new Error(`launcher pack: ${p} is neither WebP nor PNG`);
   const file = `assets/launcher-${createHash('sha256').update(pack).digest('hex').slice(0, 16)}.bin`;
   if (!dry) writeFileSync(join(dir, file), pack);
   const source = readFileSync(resolve(import.meta.dir, 'launcher-pack.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').trim();
