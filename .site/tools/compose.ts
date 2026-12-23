@@ -18,6 +18,7 @@ import { demosHead } from './demos-web/head.ts';
 import { patchDemos } from './demos-web/patches.ts';
 import { optimizeDemos } from './demos-web/optimize.ts';
 import { packLauncher } from './demos-web/launcher-pack.ts';
+import { packGpu } from './demos-web/gpu-pack.ts';
 import { EXACT_PLACEHOLDER_ICON, ICON_TAGS, renderTags } from './seo/metadata.ts';
 
 type Route = { src?: string; dest?: string; status?: number; headers?: Record<string, string>; handle?: string; continue?: boolean };
@@ -113,6 +114,8 @@ for (const { file, why } of patched) console.log(`compose: patched ${file}: ${wh
 patched.push(...(await optimizeDemos(join(staticDir, MOUNT.slice(1)))));
 // The launcher's wallpaper and icons in one request (tools/demos-web/launcher-pack.ts, decisions.md D27).
 const launcher = packLauncher(join(staticDir, MOUNT.slice(1)));
+// Each GPU demo's pictures in one request (tools/demos-web/gpu-pack.ts, decisions.md D28).
+const gpu = packGpu(join(staticDir, MOUNT.slice(1)), demosRev);
 
 // The /demos/app/ head: /demos's title, description and share card (a CI-only overlay of the built HTML, never of the
 // tracked demos sources). The page is one shell for every demos route.
@@ -132,8 +135,8 @@ if (mouseScroll.includes('</script')) throw new Error('compose: the mouse scroll
 // The app's demos that have an article: the framed app's menus offer "Read article" for these alone (D25).
 const articles = `window.__reactiiveArticles=${JSON.stringify(DEMO_POSTS.map((d) => d.app))};`;
 // First of all, the script that serves the launcher's pictures from their pack: it starts the download, and is there
-// before anything makes an <img>.
-const bridgeScript = `<script>${launcher.script}</script><script>${articles}${bridge}</script><script>${keyboard}</script><script>${mouseScroll}</script>`;
+// before anything makes an <img>. Then the GPU demos' one, there before the app's own head script wraps `fetch` too.
+const bridgeScript = `<script>${launcher.script}</script><script>${gpu.script}</script><script>${articles}${bridge}</script><script>${keyboard}</script><script>${mouseScroll}</script>`;
 for (const page of ['index.html', 'shell.html']) {
   const p = join(staticDir, MOUNT.slice(1), page);
   const html = readFileSync(p, 'utf8');
@@ -191,8 +194,8 @@ for (const [base, r] of [['/', siteRoutes], [BASE, demosRoutes]] as const) {
   const names = Object.values(r.files as Record<string, string>).filter((n) => n !== 'app.plan' && !(base === BASE && patched.some((p) => p.file === n)));
   for (const src of alternations(`^${esc(base)}`, names.map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
 }
-// The launcher's pack: its name carries its content's hash.
-routes.push({ src: `^${esc(BASE + launcher.file)}$`, headers: immutable, continue: true });
+// The launcher's pack and the GPU demos': their names carry their content's hash.
+for (const src of alternations(`^${esc(BASE)}`, [launcher.file, ...gpu.files].map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
 // The site's fonts: their URLs carry a content hash (?v=, tools/head.ts), so they may be cached for good.
 routes.push({ src: '^/assets/fonts/.*$', headers: immutable, continue: true });
 // The tab's and home screen's icons and the manifests, kept for a day: Chrome asks for the tab's icon again at every

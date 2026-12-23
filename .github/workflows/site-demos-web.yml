@@ -105,6 +105,10 @@ jobs:
       - name: Dry run of the launcher's pack on the artifact
         run: bun .site/tools/demos-web/launcher-pack.ts --dry-run .site/.out/demos-web/${{ steps.key.outputs.key }}/dist
 
+      # The same for the GPU demos' pictures: a surface that lists them otherwise, or a picture the build lacks.
+      - name: Dry run of the GPU demos' packs on the artifact
+        run: bun .site/tools/demos-web/gpu-pack.ts --dry-run .site/.out/demos-web/${{ steps.key.outputs.key }}/dist
+
       - name: Report
         if: always()
         run: |

@@ -335,3 +335,36 @@ The app full screen on a phone (390 wide), medians of 5:
   from 9 Mbps up.
 - Asked for at once instead of after the app's script, the pack brought the launcher up at 6.8 s at 1.6 Mbps, and the
   phone on `/demos` at 4.2 s at 9 Mbps: hence D27's order.
+
+## 2026-12-23, a GPU demo's pictures in one request (D28): before (`7d44ac2`) against after
+
+The same two trees and line as above. A demo at its own address on a phone (390 wide), Chrome on the Mac's GPU, from
+navigation to the host showing its canvas (every picture in, a frame presented), medians, before / after:
+
+| demo (its pictures) | line | drawn | runs each |
+|---|---|---|---|
+| Art Gallery (6.1 MB) | the Mac's own | 671 / 641 ms | 7 |
+| Light on Painting (4.4 MB) | the Mac's own | 864 / 839 ms | 7 |
+| Selectable Grid List (0.4 MB) | the Mac's own | 883 / 814 ms | 7 |
+| Art Gallery | 9 Mbps, 60 ms | 9.8 / 10.1 s | 3 |
+| Light on Painting | 9 Mbps, 60 ms | 8.4 / 8.4 s | 3 |
+| Swipe Cards (3.1 MB) | 9 Mbps, 60 ms | 7.7 / 7.7 s | 3 |
+| Selectable Grid List | 1.6 Mbps, 150 ms | 23.2 / 22.9 s | 2 |
+
+The differences are within what two runs of one build differ by. The longest main-thread task is the same (Art Gallery
+159 / 149 ms, Light on Painting 281 / 282 ms).
+
+The pictures alone, under the host's own loader (its 5 s a try) on a line of their own, one run each:
+
+| pictures | line | before | after |
+|---|---|---|---|
+| Sculptures in Words (1.2 MB) | 1.6 Mbps | 6.7 s, 20 requests | 6.8 s, 1 request |
+| Sculptures in Words | 800 kbps | 18.4 s, 30 requests | 13.5 s, 1 request |
+| Prequel Slider (1.8 MB) | 400 kbps | never: one piece of 30, given up after 236 s and 359 requests | 39 s, 1 request |
+
+A demo closed on the way and opened again 3 to 5 s later, by its icon, in the app itself (medians of 3 runs):
+
+| demo, closed with | line | before: drawn, asked for | after |
+|---|---|---|---|
+| Swipe Cards, 80 % in | 1.6 Mbps | 3.9 s, 22 requests | 2.0 s, 1 request |
+| Light on Painting, 55 % in | 1.6 Mbps | 10.1 s, 44 requests | 8.0 s, 1 request |

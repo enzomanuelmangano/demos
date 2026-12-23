@@ -954,3 +954,58 @@ line fills the screen sooner (perf.md).
 **Not done**: the runtime's own chunks (16 in the app, 22 on the site) are its lazily loaded parts, each imported by name,
 so merging them would change Exact's loader; the app's eight fonts stay files (`font-display: optional` needs them
 preloaded).
+
+## D28. A GPU demo's pictures are one request (2026-12-23)
+
+After D27, what a visit asked for most was one GPU demo opened. Its canvas draws nothing until all its pictures are in,
+and it asks for them in pieces of 64 KiB, eight at a time (`gpu/src/bytes.rs`: the host gives each try 5 s, and a whole
+6 MB atlas never arrived over 4G). Seventeen demos do, in **465 pieces**: Art Gallery 98, Light on Painting 73, Swipe
+Cards 54, Selectable Grid List 50, down to one; each is a request, and one more at every visit (`max-age=0`; Chrome's
+sandboxed frame has no HTTP cache, D18).
+
+**One file a demo.** `tools/demos-web/gpu-pack.ts` (compose time, on the artifact's copy, as the launcher's pack) writes
+each demo's pieces end to end, in the order its canvas asks for them, into `assets/gpu-<demo>-<content hash>.bin`, served
+`immutable`. Which pictures those are it reads from the app's Rust sources at the artifact's commit: the `IMAGES` list
+each gated surface has. `tools/demos-web/gpu-pack.js`, inlined after the launcher's script, wraps the document's `fetch`:
+the first piece asked for starts the demo's file, and every piece is answered from it the moment its bytes are in. The
+app, its GPU module and the host are not touched, and see 64 KiB answers as before.
+
+- **Only the host's own asks**: a packed piece's exact address, with nothing but a signal. Any other `fetch` passes as it
+  came.
+- **A try given up loses nothing.** The host aborts a try after 5 s and asks again, up to 15 times in all. As files that
+  threw away what had arrived, so on a slow line the same bytes were sent again and again: at 400 kbps Prequel Slider
+  never opened (one piece of 30, and the canvas gave up after 236 s and 359 requests). The file goes on under the tries:
+  39 s, the line's own time for it.
+- **A stopped file goes on where it was.** A demo closed on the way stops its file at once, so the next one has the line
+  and nothing more is paid for: its last ask is given up before the 5 s (given up after them it is asked for again, and
+  the file waits 2 s for that). So do a dropped line, and leaving the page: Chrome does not keep for the back button a page
+  that goes on receiving. The next piece asked for starts the file again where it stopped, as a range (`Range: bytes=<n>-`,
+  which Vercel answers with a 206, and which a page may ask of another origin without asking first: the sandboxed frame
+  does). Opened again when the bytes are gone (30 s), the canvas asks for the pictures it has not whole, and the range
+  starts at the first of them: Art Gallery is one picture, and starts over. A range goes past the browser's cache
+  (`no-store`), which may hold the file compressed and would cut the compressed bytes.
+- **The pieces stay deployed.** The file missing, not ours (a network's filter that answers with a page of its own: a pack
+  starts with a mark), silent for 20 s with pieces waiting, or ended again without a piece more: what it did not bring
+  comes from the pieces' own files. An `app-*.js` a browser kept from an earlier build asks for the files too.
+- **Memory**: the file's bytes stay in the page until 30 s after the last ask; the GPU module keeps its own copy, as
+  before.
+- **Loud.** The compose fails when a source draws pictures (`image!`) and gates them in another way than the one it reads,
+  when a list holds anything but pictures' names, each once, or when a picture's pieces are not its source's bytes. CI
+  opens Art Gallery for real, on a software GPU: a host that asked in another way would go past the file, and every picture
+  would still be there. Pictures in no list (embedded in the module, or left over) are not packed. A change to the Demos app
+  alone is tried after its merge (site-demos-web.yml).
+
+Requests of a demo opened at its own address on a phone, cold, in Chrome with a GPU (the page itself is 32 of them):
+
+| demo | before | after |
+|---|---|---|
+| Art Gallery | 130 | 33 |
+| Light on Painting | 105 | 33 |
+| Swipe Cards | 87 | 34 |
+| Selectable Grid List | 82 | 33 |
+| Github Onboarding | 70 | 33 |
+| the seventeen demos' pictures alone | 465 | 17 |
+
+They draw the same pixels (fifteen of them not one different; Chessboard and Notion QR Code are in motion, and differ as
+much between two openings of the same build), at the same time (perf.md). `tools/parity/requests.ts` checks every piece
+against its own file, and the file gone, cut short, and stopped and gone on with, in Chrome and WebKit.

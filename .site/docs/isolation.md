@@ -161,6 +161,12 @@ sandboxed frame of `/demos/app/`, both ends small and guarded:
   bridge, framed or not. It gives the app's `<img>`s of the packed paths a `blob:` URL (four methods and three properties of
   `HTMLImageElement.prototype`, in that document only), reads nothing else and posts nothing; the app's sources and
   its iOS build keep their files, and the script falls back to them. Checked by `tools/parity/requests.ts`.
+- **A GPU demo's pictures come from one file** (`.site/tools/demos-web/gpu-pack.{ts,js}`, D28): inlined after the
+  launcher's, framed or not. It wraps the document's `fetch` and answers only the host's own asks for the packed pieces
+  (their exact addresses, with nothing but a signal); everything else goes to the browser's `fetch` untouched. It hears
+  the page left and shown again (to stop its download and go on), and posts nothing; the pieces stay deployed, and the
+  script falls back to them. The compose reads which pictures each demo draws from the app's Rust sources (`IMAGES`), and
+  writes nothing there. Checked by `tools/parity/requests.ts`.
 - **The site's end** (`web/sim-hint.js`, a head script): posts only `{ demos: 'page' }` to the frame's window, at
   every route change and change of the frame's or the tab's visibility (target `*`: a sandboxed frame's origin is
   opaque, so no other target can name it), and hears only the app's `input` (`e.source === frame.contentWindow`).

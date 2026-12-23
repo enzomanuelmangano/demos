@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // What a visit asks the host for, counted where the host counts it: every request that leaves the browser, 304s
-// included (the launcher's pictures were two thirds of them, docs/decisions.md D27).
+// included (the launcher's pictures were two thirds of them, docs/decisions.md D27; a GPU demo's were up to 98 more, D28).
 //   bun tools/parity/requests.ts [http://127.0.0.1:4310] [--pw <dir>] [--list]   (exit 1 on a failure)
 // The origin is a local tools/serve.ts of a composed tree, never the live site: a run is a few hundred requests. They
 // go through a counting proxy started here. Chrome always; --pw <dir> adds Playwright's WebKit (tools/parity/safari.ts
@@ -14,6 +14,10 @@
 //    app back). Until its bytes are in, a picture makes no request, draws nothing (an <img> without a source draws an
 //    outline) and answers as a loading one, with no `load`; then every picture is drawn.
 // 5. The pack gone (404): every picture is still drawn, each from its own file, with the bytes the pack gave it.
+// 6. The GPU demos' pictures, asked for as a demo's canvas asks (so without a GPU too): one file a demo and none of its
+//    pieces, each piece with its own file's bytes. The file cut short, or its demo closed on the way and opened again (in
+//    the framed app): it goes on where it was. The file gone, or cut short each time: what it did not give comes from
+//    the pieces' own files. Then Art Gallery opened for real: in Chrome on a software GPU, so in CI too.
 // --list prints the requests of each step.
 import { join } from 'node:path';
 import { launch, newPage } from './cdp.ts';
@@ -25,10 +29,14 @@ if (!/^http:\/\/(127\.0\.0\.1|localhost)(:|$)/.test(origin)) throw new Error(`re
 const BUDGET = { demos: 70, app: 40, again: 20 };
 const PICTURE = /^\/demos\/app\/assets\/(?:app-icons\/|web\/home-wallpaper)/, PACK = /^\/demos\/app\/assets\/launcher-/;
 const SCRIPT = /^\/demos\/app\/app-[^/]+\.js$/, SENT = "(the app's script is sent)";
+const GPU_PACK = /^\/demos\/app\/assets\/gpu-/, GPU_PIECE = /^\/demos\/app\/assets\/demos-gpu-images\/chunks\/.*\.\d+$/;
 let failed = 0;
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failed++; };
 
 let seen: string[] = [], packGone = false, packHeld: Promise<void> | null = null, scriptLate = 0;
+/** What becomes of a GPU demo's file: gone (404); cut short halfway, once or always (by a host that knows no ranges
+    either); or stuck there until the page hangs up. */
+let gpuFault: 'gone' | 'once' | 'always' | 'stuck' | null = null, hungUp = false, ranges: (string | null)[] = [];
 const proxy = Bun.serve({
   port: 0, hostname: '127.0.0.1', idleTimeout: 0,
   async fetch(req) {
@@ -36,6 +44,15 @@ const proxy = Bun.serve({
     seen.push(pathname);
     if (packGone && PACK.test(pathname)) return new Response('gone', { status: 404, headers: { 'access-control-allow-origin': '*' } });
     if (PACK.test(pathname)) await packHeld;
+    if (GPU_PACK.test(pathname)) ranges.push(req.headers.get('range'));
+    if (GPU_PACK.test(pathname) && gpuFault) {
+      const cors = { 'access-control-allow-origin': '*' }, fault = gpuFault;
+      if (fault === 'gone') return new Response('gone', { status: 404, headers: cors });
+      if (fault === 'once') gpuFault = null;
+      const whole = new Uint8Array(await (await fetch(origin + pathname)).arrayBuffer()), half = whole.slice(0, whole.length >> 1);
+      if (fault !== 'stuck') return new Response(half, { headers: cors });
+      return new Response(new ReadableStream({ start(c) { c.enqueue(half); }, cancel() { hungUp = true; } }), { headers: cors });
+    }
     const headers = new Headers(req.headers);
     headers.set('accept-encoding', 'identity'); // the local server compresses at the first ask, for seconds
     const r = await fetch(origin + pathname + search, { headers, redirect: 'manual', decompress: false } as RequestInit);
@@ -48,12 +65,12 @@ const base = `http://127.0.0.1:${proxy.port}`;
 // `app`: in the framed app's own document (a sandboxed frame, another process in Chrome).
 type Tab = { goto(path: string): Promise<unknown>; eval<T>(expression: string): Promise<T>; app<T>(expression: string): Promise<T>; close(): Promise<unknown> };
 type Engine = { name: string; tab(width: number): Promise<Tab>; quit(): unknown };
-const chrome = async (): Promise<Engine> => {
-  const { cdp, kill } = await launch({ port: 9390 });
+const chrome = async (software = false): Promise<Engine> => {
+  const { cdp, kill } = await launch({ port: software ? 9391 : 9390, software });
   const app = async (expression: string) => {
     const frame = (await cdp.send('Target.getTargets')).targetInfos.filter((t: any) => t.type === 'iframe' && t.url.includes('/demos/app/')).pop();
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: frame.targetId, flatten: true });
-    return (await cdp.send('Runtime.evaluate', { expression, returnByValue: true }, sessionId)).result.value;
+    return (await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId)).result.value;
   };
   return { name: 'chrome', quit: kill, tab: async (width) => { const p = await newPage(cdp, width); return { goto: (path) => p.goto(base + path), eval: (e) => p.eval(e), app, close: () => p.close() }; } };
 };
@@ -75,6 +92,20 @@ const PRINTS = `Promise.all([...document.images].map(async (i) => new Uint8Array
 const tap = (tab: Tab, id: string) => tab.eval<boolean>(`(() => { const e = [...document.querySelectorAll('[data-testid="${id}"]')].filter((e) => e.getBoundingClientRect().width).pop(); if (!e) return false;
   const r = e.getBoundingClientRect(), at = { bubbles: true, cancelable: true, composed: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0 };
   e.dispatchEvent(new PointerEvent('pointerdown', { ...at, buttons: 1 })); e.dispatchEvent(new PointerEvent('pointerup', at)); e.dispatchEvent(new MouseEvent('click', at)); return true; })()`);
+
+// The GPU demos' files as the page is given them (tools/demos-web/gpu-pack.ts), and every piece's own bytes, summed.
+const PACKS: [string, [string, number][]][] = JSON.parse(/const PACKS = (\[\[.*?\]); \/\/ /.exec(await (await fetch(`${origin}/demos/app/`)).text())?.[1] ?? '[]');
+const pieces = Object.fromEntries(PACKS.map(([file, pictures]) => [file, pictures.flatMap(([picture, size]) => Array.from({ length: Math.ceil(size / 65536) }, (_, i) => `assets/demos-gpu-images/chunks/${picture}.${i}`))]));
+const sum = (b: Uint8Array) => b.reduce((h, x) => (Math.imul(h, 31) + x) | 0, b.length);
+const own: Record<string, string> = {};
+for (const [file, names] of Object.entries(pieces)) {
+  const sums: number[] = [];
+  for (const n of names) sums.push(sum(new Uint8Array(await (await fetch(`${origin}/demos/app/${n}`)).arrayBuffer())));
+  own[file] = sums.join();
+}
+// As the host asks for a canvas's files (its gpu-assets.js): eight at a time, each try with a signal of its own.
+const asked = (names: string[]) => `(async (names) => { const sums = [], next = names.entries(); window.closing = new AbortController(); await Promise.all(Array.from({ length: 8 }, async () => { for (const [i, name] of next) {
+  const answer = await fetch(new URL(name, document.baseURI), { signal: closing.signal }); sums[i] = (${sum})(new Uint8Array(await answer.arrayBuffer())); } })); return sums.join(); })(${JSON.stringify(names)})`;
 
 async function run(engine: Engine) {
   const step = async (what: string, work: () => Promise<boolean>, budget: number | null, packs: number[]) => {
@@ -135,9 +166,65 @@ async function run(engine: Engine) {
   check(!!prints && prints === await late.eval<string>(PRINTS), `${engine.name} the pack gone: the same pictures, in the same places, as from the pack`);
   packGone = false;
   await late.close();
+
+  const demo1 = await engine.tab(390), all = Object.keys(pieces), one = all.find((f) => f.includes('swipe-cards')) ?? all[0];
+  const counted = () => ({ files: seen.filter((p) => GPU_PACK.test(p)).length, pieces: seen.filter((p) => GPU_PIECE.test(p)).length });
+  await demo1.goto('/demos/app/');
+  await until(demo1, DRAWN);
+  seen = [];
+  let right = 0;
+  for (const file of all) if (await demo1.eval<string>(asked(pieces[file])) === own[file]) right++;
+  const first = counted();
+  check(all.length >= 10 && right === all.length && first.files === all.length && first.pieces === 0,
+    `${engine.name} the pictures of ${all.length} GPU demos (${Object.values(pieces).flat().length} pieces): ${right} right, ${first.files} files, ${first.pieces} pieces asked for`);
+  await demo1.close();
+  const half = PACKS.find(([f]) => f === one)![1].reduce((n, [, size]) => n + size, 8) >> 1; // 8: a file's mark
+  for (const [fault, what] of [['gone', 'gone'], ['once', 'cut short halfway'], ['always', 'cut short halfway each time']] as const) {
+    const tab = await engine.tab(390);
+    await tab.goto('/demos/app/');
+    await until(tab, DRAWN);
+    gpuFault = fault;
+    [seen, ranges] = [[], []];
+    const same = await tab.eval<string>(asked(pieces[one])) === own[one], { files, pieces: n } = counted(), of = pieces[one].length, on = `,bytes=${half}-`;
+    check(same && (fault === 'gone' ? files === 1 && n === of : ranges.join() === on && (fault === 'once' ? n === 0 : n > 0 && n < of)),
+      `${engine.name} a GPU demo's file ${what}: its pictures are right, ${files} asked for, ${n} of its ${of} pieces from their own files`);
+    gpuFault = null;
+    await tab.close();
+  }
+  const shut = await engine.tab(1440);
+  await shut.goto('/demos');
+  await until(shut, `!!document.querySelector('iframe[data-ready]')`, 55000);
+  await until(shut, DRAWN, 30000, 'app');
+  gpuFault = 'stuck';
+  hungUp = false;
+  [seen, ranges] = [[], []];
+  await shut.app(`void ${asked(pieces[one])}.catch(() => {})`);
+  await Bun.sleep(1500);
+  await shut.app('closing.abort()');
+  for (let i = 0; i < 50 && !hungUp; i++) await Bun.sleep(100);
+  gpuFault = null;
+  const stopped = counted();
+  const again = await shut.app<string>(asked(pieces[one])) === own[one], after = counted();
+  check(hungUp && stopped.files === 1 && stopped.pieces === 0 && again && ranges.join() === `,bytes=${half}-` && after.pieces === 0,
+    `${engine.name} a GPU demo closed on the way: its file stops; opened again, it goes on where it was (${ranges.at(-1)})`);
+  await shut.close();
+
+  // Opened for real, by the app and its GPU module: Chrome's on a software GPU, WebKit's where it has one.
+  const browser = engine.name === 'chrome' ? await chrome(true) : engine, real = await browser.tab(390), gallery = all.find((f) => f.includes('art-gallery'))!;
+  seen = [];
+  await real.goto('/demos/app/demo/art-gallery');
+  for (let i = 0; i < 300 && !seen.some((p) => GPU_PACK.test(p) || GPU_PIECE.test(p)); i++) await Bun.sleep(100);
+  // The host hides a canvas until its surface has presented a frame, which this one does once every picture is in (one it
+  // has not sized yet, 300 wide, is not hidden), and again when the GPU is lost: shown, and still a second later.
+  const shown = `[...document.querySelectorAll('canvas')].some((c) => c.width >= innerWidth && c.style.visibility !== 'hidden')`;
+  const drew = seen.some((p) => p.endsWith(gallery)) && await until(real, shown, 60000) && (await Bun.sleep(1000), await real.eval<boolean>(shown)), its = counted();
+  if (its.files || its.pieces || browser !== engine) check(drew && its.files === 1 && its.pieces === 0, `${engine.name} Art Gallery opened: ${drew ? 'drawn' : 'NOT drawn'}, ${its.files} file, ${its.pieces} of its ${pieces[gallery].length} pieces`);
+  else console.log(`--   ${engine.name} Art Gallery opened: not checked, this browser has no GPU`);
+  await real.close();
+  if (browser !== engine) await browser.quit();
 }
 
-for (const start of [chrome, ...(opt('--pw') ? [() => webkit(opt('--pw')!)] : [])]) {
+for (const start of [() => chrome(), ...(opt('--pw') ? [() => webkit(opt('--pw')!)] : [])]) {
   const engine = await start();
   try { await run(engine); } catch (e) { check(false, `${engine.name}: the run stopped: ${String(e).slice(0, 200)}`); } finally { await engine.quit(); }
 }
