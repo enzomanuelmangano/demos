@@ -2,9 +2,11 @@
    built page's head, with the build's chunk names in place of the placeholder.
    The content is one module a page (tools/gen-content.ts): the article cards, each article, each doc, each demo post.
    Exact fetches such a chunk when a render asks for it. This fetches it as the reader reaches for the link to its page:
-   the pointer over it, its focus, a touch or a press on it. A finger gives no notice before it lands, so on a touch
-   screen the links in view when the page has loaded and is idle are fetched too, three at most. Nothing else is: each
-   is a request, and few links are followed. A demo post's is left to the render: three posts in all link to another. */
+   the pointer over it, its focus, a touch or a press on it. Not when the page scrolls past: that brings one link after
+   another under a pointer that is still, and a finger that scrolls lands on one. So it waits a moment, and a scroll
+   calls it off. A finger gives no notice before it lands, so on a touch screen the links in view when the page has loaded
+   and is idle are fetched too, three at most, unless the reader saves data. Each is a request, and few links are
+   followed. A demo post's is left to the render: three posts in all link to another. */
 (function () {
   var C = '__REACTIIVE_CHUNKS__';
   if (typeof C === 'string' || !document.head) return;
@@ -26,9 +28,16 @@
     document.head.appendChild(l);
     return true;
   };
-  var reach = function (e) { warm(e.target && e.target.closest && e.target.closest('a[href]')); };
-  ['pointerover', 'focusin', 'touchstart', 'pointerdown'].forEach(function (t) { addEventListener(t, reach, { capture: true, passive: true }); });
-  if (!window.matchMedia || !matchMedia('(hover: none)').matches) return;
+  var soon, off = function () { clearTimeout(soon); };
+  var reach = function (e) {
+    off();
+    var link = e.target && e.target.closest && e.target.closest('a[href]');
+    if (link) soon = setTimeout(warm, 50, link);
+  };
+  var hear = function (types, fn) { types.forEach(function (t) { addEventListener(t, fn, { capture: true, passive: true }); }); };
+  hear(['pointerover', 'focusin', 'touchstart', 'pointerdown'], reach);
+  hear(['scroll', 'touchmove', 'pointercancel'], off);
+  if (!window.matchMedia || !matchMedia('(hover: none)').matches || (navigator.connection && navigator.connection.saveData)) return;
   var idle = function () {
     var links = document.querySelectorAll('a[href]');
     for (var i = 0, n = 0; i < links.length && n < 3; i++) {

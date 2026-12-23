@@ -13,7 +13,8 @@
 //   there at once): WOFF2 (wawoff2, the same glyphs), references and the preloads' `type` rewritten.
 // The build has each of these files twice, under its own name and under its content's (`<name>-<hash>.png`, routes.json
 // `files`: what the page asks for): converted once, both renamed. The hash stays the original's, whose picture and
-// glyphs these are, so such a name may still be cached for good.
+// glyphs these are, so such a name may still be cached for good. That holds while the settings below stay: other settings
+// need a name of their own (a version in it), or a reader keeps the old file.
 // Returns the files whose content changed under a content-hashed name (compose revalidates those, never `immutable`).
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';

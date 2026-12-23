@@ -856,7 +856,7 @@ alone. `/demos` is unchanged.
 **Speed.** The post activates on interaction (D16); `web/reveal.js` starts the runtime, which frames the app, only on
 a post with a phone from 1024 px, after the page's load and when idle. The phone behind the frame is a vector
 (`components/phone-bezel.contract`), not `/demos`'s still, which became the page's largest paint; the video's box is
-its own shape, so it does not either. The posts' content chunks (`demo-<slug>`) are held back to their own pages (D24).
+its own shape, so it does not either. Only a post itself fetches its content's chunk (`demo-<slug>`, D30).
 
 **Read article.** Only the framed copy has it (isolation.md §6): the app's list of readable demos and the bridge are
 inlined by `tools/compose.ts`; the icons' menu gets the item by an exact-match patch of `modules/index.js`
@@ -1092,11 +1092,13 @@ page's own and, once the page was idle, fetched the code of every page it linked
 terms and the privacy page from every footer. Exact now prepares its own pieces only (15 on the site) and asks for an
 authored `import()` (an article's text, a doc's, a demo post's, the cards) when a render needs it. So the script holds
 nothing back any more, and fetches the code of one other page: the one whose link the reader reaches for (the pointer
-over it, its focus, a touch, a press). A finger gives no notice before it lands, so on a touch screen the links in view
-once the page has loaded and is idle are fetched too, three at most. The build fails when a content module has no chunk of
-its own, when Exact's list of prepared pieces cannot be read, or when it names a content chunk.
+over it, its focus, a touch, a press). A scroll brings one link after another under a pointer that is still, and a finger
+that scrolls lands on one, so it waits 50 ms, and a scroll calls it off. A finger gives no notice before it lands, so on a
+touch screen the links in view once the page has loaded and is idle are fetched too, three at most, unless the reader
+saves data. The build fails when a content module has no chunk of its own, when Exact's list of prepared pieces cannot be
+read, or when it names a content chunk.
 
-**Requests**, the first time in Chrome, scrolled to the end, before and after:
+**Requests**, the first time in Chrome, scrolled to the end by a script, before and after:
 
 | page | before | after |
 |---|---|---|
@@ -1107,6 +1109,8 @@ its own, when Exact's list of prepared pieces cannot be read, or when it names a
 | `/apps` | 41 | 38 |
 
 `/articles` fetched the code of the 26 articles it links to; now of the one reached for, and three on a touch screen.
+Scrolled by a hand it asks for more: the wheel to its end, the pointer over the list, took 36 requests and takes 9; twelve
+flicks of a finger took 40 and take 20, twelve of them the pages Chrome prepares ahead as the finger lands (D16).
 
 **Names.** Exact writes a second copy of each asset a page or a style names, with eight characters of its content's hash
 in the name (`github-0Y2CwmWD.svg`), and lists both in `routes.json` (`files`, `mediaAssets`). `compose.ts` serves the
