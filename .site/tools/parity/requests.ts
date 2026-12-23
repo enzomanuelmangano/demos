@@ -9,10 +9,11 @@
 // 1. /demos at 1440, cold: the launcher's pack once, none of its pictures, the whole page within its budget; and every
 //    picture drawn in the framed phone.
 // 2. The app full screen (a phone), cold: the same. Then a demo opened and closed: no picture.
-// 3. The app again, a return visit: no picture, a small budget. Then a demo opened and closed: no picture.
-// 4. The pack slow: until its bytes are in, a picture makes no request, draws nothing (an <img> without a source draws
-//    an outline) and answers as a loading one, with no `load`; then every picture is drawn.
-// 5. The pack gone (404): every picture is still drawn, each from its own file.
+// 3. The app again in the same tab: no picture, a small budget. Then a demo opened and closed: no picture.
+// 4. The app's script and the pack slow: the pack is asked for once the script is in, never before (it would hold the
+//    app back). Until its bytes are in, a picture makes no request, draws nothing (an <img> without a source draws an
+//    outline) and answers as a loading one, with no `load`; then every picture is drawn.
+// 5. The pack gone (404): every picture is still drawn, each from its own file, with the bytes the pack gave it.
 // --list prints the requests of each step.
 import { join } from 'node:path';
 import { launch, newPage } from './cdp.ts';
@@ -23,10 +24,11 @@ const origin = (args[0]?.startsWith('http') ? args[0] : 'http://127.0.0.1:4310')
 if (!/^http:\/\/(127\.0\.0\.1|localhost)(:|$)/.test(origin)) throw new Error(`requests: ${origin} is not a local server (tools/serve.ts)`);
 const BUDGET = { demos: 70, app: 40, again: 20 };
 const PICTURE = /^\/demos\/app\/assets\/(?:app-icons\/|web\/home-wallpaper)/, PACK = /^\/demos\/app\/assets\/launcher-/;
+const SCRIPT = /^\/demos\/app\/app-[^/]+\.js$/, SENT = "(the app's script is sent)";
 let failed = 0;
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failed++; };
 
-let seen: string[] = [], packGone = false, packHeld: Promise<void> | null = null;
+let seen: string[] = [], packGone = false, packHeld: Promise<void> | null = null, scriptLate = 0;
 const proxy = Bun.serve({
   port: 0, hostname: '127.0.0.1', idleTimeout: 0,
   async fetch(req) {
@@ -37,6 +39,7 @@ const proxy = Bun.serve({
     const headers = new Headers(req.headers);
     headers.set('accept-encoding', 'identity'); // the local server compresses at the first ask, for seconds
     const r = await fetch(origin + pathname + search, { headers, redirect: 'manual', decompress: false } as RequestInit);
+    if (scriptLate && SCRIPT.test(pathname)) { await Bun.sleep(scriptLate); seen.push(SENT); }
     return new Response(r.status === 304 ? null : r.body, { status: r.status, headers: r.headers });
   },
 });
@@ -66,6 +69,8 @@ const webkit = async (dir: string): Promise<Engine> => {
 
 const until = async (tab: Tab, expression: string, ms = 30000, where: 'eval' | 'app' = 'eval') => { for (const t = Date.now(); Date.now() - t < ms; await Bun.sleep(100)) if (await tab[where]<boolean>(expression).catch(() => false)) return true; return false; };
 const DRAWN = `document.images.length > 100 && [...document.images].every((i) => i.complete && i.naturalWidth > 0)`;
+// Every picture's bytes, in the page's order.
+const PRINTS = `Promise.all([...document.images].map(async (i) => new Uint8Array(await (await fetch(i.currentSrc)).arrayBuffer()).reduce((h, b) => (Math.imul(h, 31) + b) | 0, 0))).then(String)`;
 // A tap on the app's topmost element of that testId, as its own handlers hear it.
 const tap = (tab: Tab, id: string) => tab.eval<boolean>(`(() => { const e = [...document.querySelectorAll('[data-testid="${id}"]')].filter((e) => e.getBoundingClientRect().width).pop(); if (!e) return false;
   const r = e.getBoundingClientRect(), at = { bubbles: true, cancelable: true, composed: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0 };
@@ -90,6 +95,7 @@ async function run(engine: Engine) {
 
   const phone = await engine.tab(390);
   await step('the app on a phone, cold', async () => { await phone.goto('/demos/app/'); return until(phone, DRAWN); }, BUDGET.app, [1]);
+  const prints = await phone.eval<string>(PRINTS);
   await step('  a demo opened and closed', demo(phone), null, [0]);
   await phone.goto('/robots.txt'); // another document, then the app again
   // A private session keeps no fetch on disk (Playwright's WebKit): the pack may be asked for once more there.
@@ -99,10 +105,13 @@ async function run(engine: Engine) {
 
   let release = () => {};
   packHeld = new Promise((r) => { release = r; });
+  scriptLate = 700;
   const slow = await engine.tab(390);
   seen = [];
   await slow.goto('/demos/app/');
   const mounted = await until(slow, `document.images.length > 100`);
+  scriptLate = 0;
+  check(seen.includes(SENT) && seen.findIndex((p) => PACK.test(p)) > seen.indexOf(SENT), `${engine.name} the app's script slow: the pack is asked for after it`);
   // Listened to and asked for again: a `load` of what they hold meanwhile would be heard now.
   await slow.eval(`(() => { window.loads = 0; for (const i of document.images) { i.addEventListener('load', () => window.loads++); i.src = i.src; } })()`);
   await Bun.sleep(1000);
@@ -121,6 +130,7 @@ async function run(engine: Engine) {
   await late.goto('/demos/app/');
   const drawn = await until(late, DRAWN), files = seen.filter((p) => PICTURE.test(p)).length;
   check(drawn && files > 100, `${engine.name} the pack gone: every picture drawn from its own file (${files} requests)`);
+  check(!!prints && prints === await late.eval<string>(PRINTS), `${engine.name} the pack gone: the same pictures, in the same places, as from the pack`);
   packGone = false;
   await late.close();
 }

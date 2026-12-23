@@ -196,8 +196,9 @@ routes.push({ src: `^${esc(BASE + launcher.file)}$`, headers: immutable, continu
 // The site's fonts: their URLs carry a content hash (?v=, tools/head.ts), so they may be cached for good.
 routes.push({ src: '^/assets/fonts/.*$', headers: immutable, continue: true });
 // The tab's and home screen's icons and the manifests, kept for a day: Chrome asks for the tab's icon again at every
-// in-app navigation, a demo's open and close included (a 304 each time).
-for (const src of ['^/favicon\\.ico$', '^/pwa/.*$', '^/manifest\\.json$', `^${esc(BASE)}(?:assets/icon\\.png|manifest\\.json)$`]) routes.push({ src, headers: { 'cache-control': 'public, max-age=86400' }, continue: true });
+// in-app navigation, a demo's open and close included (a 304 each time). By name: a header here reaches a 404 too.
+const pwa = readdirSync(join(staticDir, 'pwa'), { recursive: true }).map((f) => `/pwa/${f}`).filter((f) => f.endsWith('.png')).sort();
+for (const src of alternations('^', ['/favicon.ico', '/manifest.json', ...pwa, `${BASE}manifest.json`, `${BASE}assets/icon.png`].map(esc), '$')) routes.push({ src, headers: { 'cache-control': 'public, max-age=86400' }, continue: true });
 // A build's generation prefix (/.exact/gen/<id>/…) names the files of that build.
 routes.push({ src: `^${esc(MOUNT)}/\\.exact/gen/[0-9a-f]+/(.*)$`, dest: `${BASE}$1` });
 routes.push({ src: '^/\\.exact/gen/[0-9a-f]+/(.*)$', dest: '/$1' });
