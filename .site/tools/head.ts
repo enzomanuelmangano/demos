@@ -7,7 +7,7 @@ import { NOT_IN_APP } from './demos-web/legacy-posts.ts';
 
 const site = join(import.meta.dir, '..');
 const preloads: string[] = [];
-const hashed = (f: string) => `/${f}?v=${new Bun.CryptoHasher('sha256').update(readFileSync(join(site, f))).digest('hex').slice(0, 10)}`;
+const hashed = (f: string) => `/${f.replace(/^public\//, '')}?v=${new Bun.CryptoHasher('sha256').update(readFileSync(join(site, f))).digest('hex').slice(0, 10)}`;
 // web/content.css (the content pages' rules, branch site-content) follows head.css in the same sheet.
 const css = (readFileSync(join(site, 'web/head.css'), 'utf8') + '\n' + readFileSync(join(site, 'web/content.css'), 'utf8'))
   .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -16,7 +16,10 @@ const css = (readFileSync(join(site, 'web/head.css'), 'utf8') + '\n' + readFileS
   // url(@hashed:<path>): the file's URL versioned by its content (compose caches /assets/fonts/ for good) and
   // preloaded by a head link (below). The ASCII subset of Inter, with fonttools:
   // pyftsubset assets/fonts/InterVariable.woff2 --unicodes=U+0020-007E --layout-features+=tnum --flavor=woff2 --output-file=assets/fonts/InterAscii.woff2
-  .replace(/url\(@hashed:([^)]+)\)/g, (_, f: string) => { const href = hashed(f); preloads.push(href); return `url(${href})`; });
+  .replace(/url\(@hashed:([^)]+)\)/g, (_, f: string) => { const href = hashed(f); preloads.push(href); return `url(${href})`; })
+  // url(@versioned:<path>): the same address, not preloaded (the phone's still, which web/sim-hint.js asks for by it
+  // too; /apps's). A file of public/ is served from the root.
+  .replace(/url\(@versioned:([^)]+)\)/g, (_, f: string) => `url(${hashed(f)})`);
 const text = `(function(){var s=document.createElement('style');s.textContent=${JSON.stringify(css)};document.head.appendChild(s)})();`;
 const path = join(site, 'app.json');
 const app = JSON.parse(readFileSync(path, 'utf8'));
@@ -33,7 +36,8 @@ const r = next.findIndex((h) => h.script?.text?.includes('IntersectionObserver')
 if (r >= 0) next[r] = { script: { text: reveal } };
 else next.splice(next.findIndex((h) => h.script?.text?.includes("document.createElement('style')")) + 1, 0, { script: { text: reveal } });
 // web/sim-hint.js (/demos's frame host and arrow, D19/D22), its own script after reveal.js, comments dropped.
-const hint = readFileSync(join(site, 'web/sim-hint.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+const hint = readFileSync(join(site, 'web/sim-hint.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.trim()).filter(Boolean).join('\n')
+  .replace(/'@versioned:([^']+)'/g, (_, f: string) => `'${hashed(f)}'`);
 const hi = next.findIndex((h) => typeof h.script?.text === 'string' && h.script.text.includes('reactiive.demos.arrow'));
 if (hi >= 0) next[hi] = { script: { text: hint } };
 else next.splice(next.findIndex((h) => h.script?.text?.includes('IntersectionObserver')) + 1, 0, { script: { text: hint } });

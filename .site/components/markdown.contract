@@ -5,6 +5,7 @@
 // web/content.css, hooked by `data-motion` words (docs/decisions.md D11).
 use md, from from "./responsive.contract"
 use ArticleDemo from "./interactive/demo.contract"
+use GithubMark, StarIcon, ForkIcon, ChevronIcon, CopyIcon from "./icons.contract"
 use PostMedia, PostPromo, PostSupport, PostFeedback from "./demo-post.contract"
 
 shape Run
@@ -132,7 +133,7 @@ component CodeBlock
           data-motion="copy" testId="copy"
           :hover
             background-color = "rgb(255 255 255 / 0.1)"
-          image "/assets/images/copy.svg" alt="" aria-hidden=true width=20 height=20 display="block"
+          CopyIcon()
         view overflow-x="auto" tabindex=0 aria-label=`${block.lang} code` class=Mono font-size=14 line-height="21px" padding=16 color=(block.title == "terminal" ? "#F8F8F2" : "#bfc7d5") background-color=(block.title == "terminal" ? "#000000" : "var(--color-surface-code)") border-radius=14 data-motion="pre"
           // Its lines are code to assistive technology (Exact has no `pre` or `code` element: ARIA's `code` role on the
           // lines' box, inside the labelled, focusable scrolling region).
@@ -168,12 +169,11 @@ component GithubCard
               image repo.avatar alt=repo.owner width=40 height=40 border-radius=9999 flex-shrink=0
             column flex=1 min-width=0
               row align-items="center" gap=8
-                // color: live's inline icon is `text-white` (its computed colour; the image's pixels are the file's).
-                image "/assets/images/github.svg" alt="" aria-hidden=true width=20 height=20 flex-shrink=1 min-width=0 color="#ffffff"
+                GithubMark(size=20, color="#ffffff")
                 if repo.path != ""
                   row align-items="center"
                     text repo.name color="var(--color-text-tertiary)"
-                    image "/assets/images/chevron.svg" alt="" aria-hidden=true width=12 height=12 margin="0 4px" flex-shrink=1 min-width=0
+                    ChevronIcon()
                     text repo.path color="var(--color-text-primary)" font-weight=600
                 else
                   text `${repo.owner}/${repo.name}` font-weight=600 color="var(--color-text-primary)" overflow="hidden" text-overflow="ellipsis" white-space="nowrap"
@@ -185,10 +185,10 @@ component GithubCard
                     view width=12 height=12 border-radius=9999 background-color="var(--color-warning)"
                     text repo.language
                 row align-items="center" gap=4
-                  image "/assets/images/star.svg" alt="" aria-hidden=true width=16 height=16
+                  StarIcon()
                   text repo.stars
                 row align-items="center" gap=4
-                  image "/assets/images/fork.svg" alt="" aria-hidden=true width=16 height=16
+                  ForkIcon()
                   text repo.forks
 
 // A YouTube video (embeds/YouTube.tsx: full width, 400 px): the privacy-enhanced player in a native lazy frame

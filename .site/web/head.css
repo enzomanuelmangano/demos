@@ -64,13 +64,13 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 /* /demos: the still of the Demos app's launcher where the framed app will draw its phone (D12), at the app's scale:
    min(1, (frame height - 48) / 936), the still being the phone plus 24 px (984 px tall at scale 1). From 768 px only,
    so a phone never downloads it. */
-@media (min-width:768px){[data-motion~=sim-still]{background:url(/assets/images/demos/sim-still.webp) 50% 50%/auto min(984px,(clamp(320px,100vh - 87px,1080px) - 48px) * 1.051282) no-repeat}}
+@media (min-width:768px){[data-motion~=sim-still]{background:url(@versioned:assets/images/demos/sim-still.webp) 50% 50%/auto min(984px,(clamp(320px,100vh - 87px,1080px) - 48px) * 1.051282) no-repeat}}
 /* /demos under 768 px (D20): no frame in the page; the button and the launcher's still open /demos/app/ full screen. */
 [data-motion~=d-launch]{display:none !important}
 @media (max-width:767px){
 [data-motion~=d-launch]{display:flex !important}
 [data-motion~=sim-route]{display:none !important}
-[data-motion~=d-launch-still]{background:url(/assets/images/demos/sim-still.webp) 50% 50%/contain no-repeat;-webkit-tap-highlight-color:transparent}
+[data-motion~=d-launch-still]{background:url(@versioned:assets/images/demos/sim-still.webp) 50% 50%/contain no-repeat;-webkit-tap-highlight-color:transparent}
 [data-motion~=d-launch-button]{box-shadow:0 1px 0 rgb(255 255 255 / .6) inset,0 8px 24px -8px rgb(0 0 0 / .6);-webkit-tap-highlight-color:transparent}
 [data-motion~=d-launch-button]:active,[data-motion~=d-launch-still]:active{scale:.96}
 }
@@ -317,4 +317,4 @@ html[data-still] [data-motion~=sim-still]{opacity:1}
    GPU load still failing after its retries and reloads): a still of
    the surface's first pose (public/stills/apps-ghost.webp, 1280 x 920, the 640 x 460 stage at 2x, shot from the live
    surface with the stage's mask off), instead of an empty 460 px. */
-html[data-gpu] [data-motion~=apps-stage]{background:url(/stills/apps-ghost.webp) center/100% 100% no-repeat}
+html[data-gpu] [data-motion~=apps-stage]{background:url(@versioned:public/stills/apps-ghost.webp) center/100% 100% no-repeat}

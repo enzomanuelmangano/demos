@@ -933,8 +933,8 @@ The name is the content's, so it is served `immutable`, and a page can never rea
   the app says `ready`, which waits for every picture on screen; the timer is for an app that never says it, so it is as
   long as the app itself tries, and longer than the pack's silence.
 
-The tab's icon and the manifests are kept for a day (`compose.ts`): Chrome asked for the tab's icon again at every in-app
-navigation, a demo's open and close included.
+The tab's icon and the manifests are kept (`compose.ts`; how long is D29's): Chrome asked for the tab's icon again at
+every in-app navigation, a demo's open and close included.
 
 Requests, counted by `tools/parity/requests.ts` (site-compose.yml runs it on every site PR: it fails over budget, if a
 picture is asked for by itself or is not its own file's, or if the pack is asked for before the app's script is in):
@@ -1009,3 +1009,65 @@ Requests of a demo opened at its own address on a phone, cold, in Chrome with a 
 They draw the same pixels (fifteen of them not one different; Chessboard and Notion QR Code are in motion, and differ as
 much between two openings of the same build), at the same time (perf.md). `tools/parity/requests.ts` checks every piece
 against its own file, and the file gone, cut short, and stopped and gone on with, in Chrome and WebKit.
+
+## D29. The site's own pictures: a request a page, none at a return (2026-12-23)
+
+With the app's pictures in packs (D27, D28), the site's own pages were what asked for the most. `/articles` asked for
+its 26 covers one by one, and for all 26 again at every visit (`max-age=0`: a 304 each is a request all the same);
+`/course` for its 26 faces, up to 1000 px of JPEG each for a 40 px circle; an article or a demo post for up to five
+icons of a few hundred bytes. Now a page asks for its pictures once, and for none when it is opened again.
+
+- **The covers of `/articles` travel in one file.** `tools/covers.ts` (a step of `bun run build`) writes them end to
+  end, behind a list of what is in it, into `assets/covers-<content hash>.bin`, in the grid's order, and `web/covers.js`
+  into every page's head: any page can lead to the grid without a new document. The file is asked for when a page draws
+  the grid of every article (`every-article`, `pages/articles.contract`), and read as it streams; each cover becomes a
+  `blob:` URL the moment its bytes are in, and holds one transparent pixel until then. Nothing of the browser's is
+  wrapped, as D27 and D28 had to: a card's cover is a lazy image, which no browser asks for before the next frame, so a
+  `MutationObserver`, whose turn comes first, is early enough.
+- **A cover's `<img>` keeps the address the page gave it**, and gets what to draw in `srcset`. With the `blob:` URL in
+  `src`, Safari's engine asked for all 26 covers at the first press on the page: the runtime writes every `src` again
+  when it starts, and that engine asks at once, before the observer's turn.
+- **A series keeps its covers' own files**, eleven at most: they are in sooner from there than from a file whose last
+  bytes may be theirs, and a return asks for none either way. Those the file has given this document already come from
+  it.
+- **What it costs**: a phone that opens `/articles` and never scrolls downloads 362 KB, where it downloaded the 81 KB of
+  the covers near its screen. Not for a reader who saves data (`navigator.connection.saveData`), and not for a page
+  Chrome draws ahead while the pointer rests on its link: the file waits for the click. And the file shares the line
+  with the runtime when a reader presses at once: it took over after 3.9 s instead of 3.6 on a slow phone at 1.6 Mbit/s
+  (the menu, plain CSS, opens before it).
+- **The covers stay deployed**, and the pages go on naming them: without scripts they are drawn from there, and so is
+  each cover the file did not give (missing, cut short, answered by a network's filter, silent for 20 s), a second after
+  that is known: a browser stops the file as a page is loaded again or left, and the page asked for up to 18 covers on
+  its way out.
+- **The small icons are drawn in the page** (`components/icons.contract`), as the reference's are: GitHub's mark, the
+  star, the fork, the chevron, the copy button's.
+- **The faces are one picture**: `tools/gen-content.ts` puts them in a strip of 128 px squares (77 KB; they were 870),
+  and each card shows the square of its place (`object-fit: cover` and an `object-position`), so it needs no script.
+- **An address names its bytes.** `tools/gen-content.ts` ends the addresses of an article's pictures and of the faces
+  with `?v=<content hash>`, as the fonts' are (`tools/head.ts`, which now does it for the stills of `/demos` and `/apps`
+  too), and `compose.ts` serves that address `immutable`; the same file asked for without it is revalidated. A formula's
+  drawing has the hash in its name. The tab's icon had one after it already; without it, and the home screen's icons and
+  the manifests: a week. A demo post's QR code, drawn from the address it opens: a month. The host does not hold the
+  hash to the bytes: a page from before a deploy is given today's picture at its old address, which only pages of its
+  own build name.
+- **Loud.** The build fails when a card's cover is not WebP, is not a lazy image any more, or has an address the script
+  does not know, or when `/articles` no longer marks its grid; the compose, when a page names one of these pictures
+  without its hash. `tools/parity/requests.ts` counts the pictures and the covers' files a page of each kind asks for,
+  the first time and again, in Chrome and WebKit; tries the covers' file gone and cut short; holds each cover to its own
+  file's bytes; starts the runtime, after which no cover may be asked for; and loads the page again before its file is
+  in, when none may be either. (CI runs it in Chrome; run WebKit's by hand: `--pw`.)
+
+Requests in Chrome at 1440, the pictures among them in brackets, before and after:
+
+| page | cold | opened again |
+|---|---|---|
+| `/articles` | 56 (27) / 31 (2: the covers' file, the tab's icon) | 27 (26) / 1 (0) |
+| `/course` | 31 (27) / 6 (2) | 27 (26) / 1 (0) |
+| a series (`thoughts`) | 9 (4) / 9 (4) | 4 (3) / 1 (0) |
+| an article (`the-hidden-gems-of-react-native`) | 13 (8) / 12 (7) | 8 (7) / 1 (0) |
+| an article (`checkbox-interactions`) | 32 (6) / 27 (1) | 6 (5) / 2 (0) |
+| a demo post on a phone (`toast`) | 34 (6) / 29 (1) | 6 (5) / 1 (0) |
+
+The pages draw the same pixels, but for the faces (smaller pictures of the same people) and the small icons, which a
+browser puts at their exact place where it put a picture's box on a whole pixel (half a pixel at most). The covers come
+in sooner on every line tried (perf.md).

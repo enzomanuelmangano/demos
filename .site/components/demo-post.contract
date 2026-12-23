@@ -2,6 +2,7 @@
 // libraries, the source), `ReanimatePromo`, `GitHubRepoButtons` and `SendFeedback` (src/components/demos, embeds,
 // send-feedback), drawn from the blocks tools/gen-content.ts makes. What changes with the window's width is
 // web/content.css's (`post-*`). The reference's modals (support, feedback) are the mail links they led to.
+use GithubMark from "./icons.contract"
 
 component PostChips
   props
@@ -49,7 +50,7 @@ component PostMedia
         PostChips(tags=tags)
         row flex-wrap="wrap" align-items="center" gap=16
           link href=source target="_blank" rel="noopener noreferrer" display="flex" align-items="center" gap=8 height=32 padding-left=14 padding-right=14 border-radius="var(--radius-control)" background-color="#ffffff" color="#000000" font-size=14 font-weight=500 text-decoration-line="none" -exact-hover-effect="none" data-motion="post-press"
-            image "/assets/images/github.svg" alt="" aria-hidden=true width=16 height=16 color="#000000" data-motion="post-ink"
+            GithubMark(size=16, color="#000000")
             text "View source"
           if app != ""
             link href=`https://github.com/enzomanuelmangano/demos/tree/main/demos/${app}` target="_blank" rel="noopener noreferrer" font-size=13 line-height="20px" color="var(--color-text-tertiary)" text-decoration-line="underline" testId="exact-source"

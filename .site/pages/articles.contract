@@ -36,9 +36,11 @@ component ArticleCard
 component ArticleList
   props
     cards: Card[]
+    // /articles, whose covers come in one file (web/covers.js reads the grid's `every-article`); not a series.
+    every: bool
   view
     column width="100%" align-items="center" margin-top=sm(48, 96) padding-left=24 padding-right=24 box-sizing="border-box"
-      view width="100%" max-width=1200 display="grid" gap=24 data-motion="article-grid"
+      view width="100%" max-width=1200 display="grid" gap=24 data-motion=(every ? "article-grid every-article" : "article-grid")
         for c, i in cards key=c.id
           view data-motion=(i < 3 ? "card-in" : "card-in wait")
             ArticleCard(card=c)

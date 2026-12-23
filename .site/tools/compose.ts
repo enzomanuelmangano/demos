@@ -21,7 +21,7 @@ import { packLauncher } from './demos-web/launcher-pack.ts';
 import { packGpu } from './demos-web/gpu-pack.ts';
 import { EXACT_PLACEHOLDER_ICON, ICON_TAGS, renderTags } from './seo/metadata.ts';
 
-type Route = { src?: string; dest?: string; status?: number; headers?: Record<string, string>; handle?: string; continue?: boolean };
+type Route = { src?: string; dest?: string; status?: number; headers?: Record<string, string>; handle?: string; continue?: boolean; has?: { type: string; key: string }[]; missing?: { type: string; key: string }[] };
 
 const site = resolve(import.meta.dir, '..');
 const arg = (name: string, fallback: string) => { const i = process.argv.indexOf(name); return resolve(site, i < 0 ? fallback : process.argv[i + 1]); };
@@ -196,12 +196,37 @@ for (const [base, r] of [['/', siteRoutes], [BASE, demosRoutes]] as const) {
 }
 // The launcher's pack and the GPU demos': their names carry their content's hash.
 for (const src of alternations(`^${esc(BASE)}`, [launcher.file, ...gpu.files].map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
-// The site's fonts: their URLs carry a content hash (?v=, tools/head.ts), so they may be cached for good.
-routes.push({ src: '^/assets/fonts/.*$', headers: immutable, continue: true });
-// The tab's and home screen's icons and the manifests, kept for a day: Chrome asks for the tab's icon again at every
-// in-app navigation, a demo's open and close included (a 304 each time). By name: a header here reaches a 404 too.
+// The site's own files whose address names their bytes. By name, here and below: a header reaches a 404 too.
+const named = [{ type: 'query', key: 'v' }];
+{
+  const files = (d: string) => readdirSync(join(staticDir, d), { recursive: true, encoding: 'utf8' }).map((f) => `${d}/${f}`).filter((f) => statSync(join(staticDir, f)).isFile()).sort();
+  const forGood = (list: string[], when: Pick<Route, 'has'> = {}) => { for (const src of alternations('^/', list.map(esc), '$')) routes.push({ src, ...when, headers: immutable, continue: true }); };
+  // The hash in the name: a formula's drawing (tools/gen-content.ts), and the one file the cards' covers travel in
+  // (tools/covers.ts, decisions.md D29).
+  const formula = (f: string) => /\/math-\w+\.svg$/.test(f), articles = files('assets/content/articles');
+  const covers = files('assets').filter((f) => /^assets\/covers-[0-9a-f]{16}\.bin$/.test(f));
+  if (covers.length !== 1) throw new Error(`compose: ${covers.length} files of covers in the site build (tools/covers.ts writes one)`);
+  forGood([...covers, ...articles.filter(formula)]);
+  // The hash after it (`?v=`): the articles' pictures and the faces (tools/gen-content.ts), the phone's still and /apps's
+  // (tools/head.ts). Without it they are asked for again at every visit; a page that names one so fails the compose.
+  forGood([...articles.filter((f) => !formula(f)), 'assets/content/faces.webp', 'assets/content/me.webp', 'assets/images/demos/sim-still.webp', ...files('stills')], { has: named });
+  for (const f of files('.')) {
+    if (!/\.(?:html|js)$/.test(f) || f.startsWith(`./${MOUNT.slice(1)}/`)) continue;
+    for (const [url] of readFileSync(join(staticDir, f), 'utf8').matchAll(/\/(?:assets\/content\/(?:articles\/[\w./-]+|faces\.webp|me\.webp)|assets\/images\/demos\/sim-still\.webp|stills\/[\w./-]+)(?:\?[\w=]*)?/g)) if (!/\?v=[0-9a-f]{10}$/.test(url) && !formula(url)) throw new Error(`compose: ${f} names ${url}, a picture, without its bytes' hash`);
+  }
+  // The fonts. The one every page preloads has its hash after it too (tools/head.ts). The two whole ones, for the
+  // characters it lacks (web/head.css), have none, and are kept all the same: a new version of one takes a new name.
+  forGood(files('assets/fonts'));
+}
+// A demo post's QR code: drawn from the address it opens, the same at every build. A month.
+for (const src of alternations('^/assets/content/demos/', LEGACY_DEMO_POSTS.map(esc), '/qr\\.svg$')) routes.push({ src, headers: { 'cache-control': 'public, max-age=2592000' }, continue: true });
+// The tab's and home screen's icons and the manifests, kept for a week: Chrome asks for the tab's icon again at every
+// in-app navigation, a demo's open and close included (a 304 each time). The pages name the tab's icon by its bytes
+// (?v=, tools/seo/metadata.ts): that address for good.
 const pwa = readdirSync(join(staticDir, 'pwa'), { recursive: true }).map((f) => `/pwa/${f}`).filter((f) => f.endsWith('.png')).sort();
-for (const src of alternations('^', ['/favicon.ico', '/manifest.json', ...pwa, `${BASE}manifest.json`, `${BASE}assets/icon.png`].map(esc), '$')) routes.push({ src, headers: { 'cache-control': 'public, max-age=86400' }, continue: true });
+routes.push({ src: '^/favicon\\.ico$', has: named, headers: immutable, continue: true });
+routes.push({ src: '^/favicon\\.ico$', missing: named, headers: { 'cache-control': 'public, max-age=604800' }, continue: true });
+for (const src of alternations('^', ['/manifest.json', ...pwa, `${BASE}manifest.json`, `${BASE}assets/icon.png`].map(esc), '$')) routes.push({ src, headers: { 'cache-control': 'public, max-age=604800' }, continue: true });
 // A build's generation prefix (/.exact/gen/<id>/…) names the files of that build.
 routes.push({ src: `^${esc(MOUNT)}/\\.exact/gen/[0-9a-f]+/(.*)$`, dest: `${BASE}$1` });
 routes.push({ src: '^/\\.exact/gen/[0-9a-f]+/(.*)$', dest: '/$1' });
