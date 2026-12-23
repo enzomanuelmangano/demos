@@ -927,8 +927,9 @@ The name is the content's, so it is served `immutable`, and a page can never rea
   tunnel; or a reader whose next page is slow to answer, for Safari refuses every download until it does, and may keep
   this page for the back button. After two tries in two seconds, it came back without its icons, for good.
 - **The files stay deployed.** The pack missing, a network's filter that answers with a page of its own, a line that stays
-  silent, half a minute without a line: each picture left loads from its own file, as before. An `app-*.js` a browser kept
-  from an earlier build asks for the files too.
+  silent, half a minute without a line: each picture left loads from its own file, as before. So it does when a network
+  refuses this file alone: after the second try that brings nothing, one picture's own file tells it from a line that is
+  gone. An `app-*.js` a browser kept from an earlier build asks for the files too.
 - **What it costs**: one new or changed icon renames the pack, so a returning phone downloads all of it again, once
   (774 KB), where it asked 107 times and downloaded the one.
 - **Loud.** The compose fails when the app no longer names the wallpaper, names fewer than 100 icons, or names one
@@ -993,8 +994,9 @@ app, its GPU module and the host are not touched, and see 64 KiB answers as befo
   line's file starts again by itself, a second later and then as D27's pack does, not at once: a page on its way out asked
   for the file again, or for its pieces (all 98 of Art Gallery's in Safari's engine, left for another site).
 - **The pieces stay deployed.** The file missing or not ours (a network's filter answers with a page of its own, where a
-  pack starts with a mark), 20 s of silence with pieces waiting, or half a minute without a line: what it did not bring
-  comes from the pieces' own files. An `app-*.js` a browser kept from an earlier build asks for the files too.
+  pack starts with a mark), 20 s of silence with pieces waiting, half a minute without a line, or a line that refuses this
+  file alone (told as D27's pack tells it): what it did not bring comes from the pieces' own files. An `app-*.js` a browser
+  kept from an earlier build asks for the files too.
 - **Memory**: the file's bytes stay in the page until 30 s after the last ask; the GPU module keeps its own copy, as
   before.
 - **Loud.** The compose fails when a source draws pictures (`image!`) and gates them in another way than the one it reads,

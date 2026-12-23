@@ -8,9 +8,9 @@
    <img> given a packed path gets that URL; before its bytes are in it makes no request, draws nothing and answers as a
    loading image does (`src`, `currentSrc`, `complete`, no `load`). Only <img>, and only those exact paths of this app.
    A file the line drops, or that goes silent, is asked for again from the first picture that is not in: a second later,
-   then after 2, 4, 8 and 16. When it cannot be had (it is missing, something else is in its place, or a try ends without
-   one picture more and not for the line) every picture still waiting, and any asked for later, loads from its own file,
-   which stays deployed. */
+   then after 2, 4, 8 and 16. When it cannot be had (it is missing, something else is in its place, a try ends without one
+   picture more and not for the line, or the line carries all but this file) every picture still waiting, and any asked
+   for later, loads from its own file, which stays deployed. */
 (function () {
   const PACK = '__LAUNCHER_PACK__'; // { file, app: the app's own script, index: [[path, bytes], …] }
   const TYPES = { RIFF: 'image/webp', '\x89PNG': 'image/png' }, SILENCE = 25000; // by a picture's first bytes
@@ -97,12 +97,19 @@
         watch();
       }
     };
-    for (let pause = 1000; next < PACK.index.length && pause < 32000;) {
+    // The line that dropped the file, or a network that refuses this one file? A picture's own tells.
+    const alone = () => {
+      line = new AbortController();
+      watch();
+      return fetch(base.href + PACK.index[next][0], { signal: line.signal }).then(({ ok }) => ok, () => false);
+    };
+    for (let pause = 1000; next < PACK.index.length;) {
       const had = next;
       try { await read(); } catch (e) {
+        if (line.signal.aborted) e = line.signal.reason; // Safari's engine gives an error of its own instead
         line.abort(); // nothing more of it is wanted (a 404's body is a whole page)
         if (next > had) pause = 1000;
-        else if (!(e instanceof TypeError)) break; // not the line's: this file, or silence
+        else if (!(e instanceof TypeError) || pause > 16000 || (pause > 1000 && await alone())) break; // not the line's: this file, or silence; or tried enough
         // Not at once: a browser stops the file as the reader leaves the page or loads it again, while the page is still
         // there, and it asked for up to 295 icons on its way out. A second later that page is gone, or, on a slow line,
         // still waiting for the next one: Safari refuses every download meanwhile, and keeps the page for the back button.
