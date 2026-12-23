@@ -7,9 +7,10 @@
    as it streams, the first page's icons first, and each picture becomes a blob: URL the moment its bytes are in. An
    <img> given a packed path gets that URL; before its bytes are in it makes no request, draws nothing and answers as a
    loading image does (`src`, `currentSrc`, `complete`, no `load`). Only <img>, and only those exact paths of this app.
-   A file that stops, or goes silent, is asked for again a second later, from the first picture that is not in. After two
-   tries that bring none (it is missing, or something else is in its place) every picture still waiting, and any asked
-   for later, loads from its own file, which stays deployed. */
+   A file the line drops, or that goes silent, is asked for again from the first picture that is not in: a second later,
+   then after 2, 4, 8 and 16. When it cannot be had (it is missing, something else is in its place, or a try ends without
+   one picture more and not for the line) every picture still waiting, and any asked for later, loads from its own file,
+   which stays deployed. */
 (function () {
   const PACK = '__LAUNCHER_PACK__'; // { file, app: the app's own script, index: [[path, bytes], …] }
   const TYPES = { RIFF: 'image/webp', '\x89PNG': 'image/png' }, SILENCE = 25000; // by a picture's first bytes
@@ -17,7 +18,7 @@
   const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
   const base = new URL('.', document.baseURI), packed = new Set(PACK.index.map(([path]) => path));
   const urls = new Map(), waiting = new Map(); // path → blob: URL; <img> → { path, over, end }: what it waits for
-  let started = false, failed = false, line = null, timer = 0; // line: stops the try under way
+  let started = false, failed = false, line = null, timer = 0, wake = () => {}; // line: stops the try under way; wake: ends the pause before the next
 
   const image = HTMLImageElement.prototype, { cloneNode } = Node.prototype;
   const { getAttribute, setAttribute, removeAttribute } = Element.prototype;
@@ -57,12 +58,13 @@
     set(value) { write(this, String(value)); },
   });
 
-  // Silent for 25 s with pictures waiting (a stuck connection, a page back from a phone's other app): a try that ended. A
-  // slow line has long silences of its own, when the app asks for its GPU files (2 MB) and the host sends those first.
-  // The page waits longer than two of them for the app's `ready` (app.contract, 60 s).
+  // Silent for 25 s with pictures waiting (a stuck connection): a try that ended. A slow line has long silences of its
+  // own, when the app asks for its GPU files (2 MB) and the host sends those first. The page waits longer than two of them
+  // for the app's `ready` (app.contract, 60 s). Late, the page was frozen (a phone's other app): that is the line's.
   const watch = () => {
+    const due = performance.now() + SILENCE + 1000;
     clearTimeout(timer);
-    timer = waiting.size ? setTimeout(() => line.abort(), SILENCE) : 0;
+    timer = waiting.size ? setTimeout(() => line.abort(performance.now() > due ? new TypeError('launcher pack: frozen') : undefined), SILENCE) : 0;
   };
   const arrived = (path, bytes) => {
     const type = TYPES[String.fromCharCode(...bytes.subarray(0, 4))];
@@ -82,7 +84,9 @@
       // Low: after the app's other scripts, where the host heeds priorities. A range past the browser's cache: that may
       // hold the file compressed, and would cut the compressed bytes.
       const answer = await fetch(base.href + PACK.file, { priority: 'low', signal: line.signal, ...(from && { headers: { range: `bytes=${from}-` }, cache: 'no-store' }) });
+      const length = answer.headers.get('content-length');
       if (!answer.ok) throw new Error(`launcher pack: ${answer.status}`);
+      if (answer.status === 206 && length && Number(length) !== bytes.length - from) throw new Error('launcher pack: another range');
       const reader = answer.body.getReader();
       for (let got = answer.status === 206 ? from : 0; next < PACK.index.length;) {
         const { done, value } = await reader.read();
@@ -93,20 +97,24 @@
         watch();
       }
     };
-    for (let empty = 0; next < PACK.index.length && empty < 2;) {
+    for (let pause = 1000; next < PACK.index.length && pause < 32000;) {
       const had = next;
-      try { await read(); } catch {
+      try { await read(); } catch (e) {
         line.abort(); // nothing more of it is wanted (a 404's body is a whole page)
-        empty = next > had ? 0 : empty + 1;
+        if (next > had) pause = 1000;
+        else if (!(e instanceof TypeError)) break; // not the line's: this file, or silence
         // Not at once: a browser stops the file as the reader leaves the page or loads it again, while the page is still
-        // there, and it asked for up to 295 icons on its way out. A second later that page is gone.
-        await new Promise((go) => setTimeout(go, 1000));
+        // there, and it asked for up to 295 icons on its way out. A second later that page is gone, or, on a slow line,
+        // still waiting for the next one: Safari refuses every download meanwhile, and keeps the page for the back button.
+        await new Promise((go) => { wake = () => { pause = 500; go(); }; setTimeout(go, pause); });
+        pause *= 2;
       }
     }
     clearTimeout(timer);
     failed = next < PACK.index.length;
     if (failed) for (const [el, { path }] of [...waiting]) write(el, path);
   };
+  for (const back of ['pageshow', 'online']) addEventListener(back, () => wake());
   // Where the launcher is the page, as soon as the app's own script is in: the host shares the line equally between
   // what it sends, so the script comes alone and the app starts no later, and the pack travels while that script runs.
   // Elsewhere (a demo's own address), and at the latest here too, when a picture is first asked for.

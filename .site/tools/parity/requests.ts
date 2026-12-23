@@ -198,7 +198,7 @@ async function run(engine: Engine) {
     [seen, packRanges] = [[], []];
     await late.goto('/demos/app/');
     const drawn = await until(late, DRAWN), files = seen.filter((p) => PICTURE.test(p)).length, tries = packRanges.map((r) => r ?? 'whole').join(', ');
-    const well = fault === 'gone' ? files > 100 && packRanges.length === 2 : fault === 'once' ? files === 0 && /^whole, bytes=[1-9]\d+-$/.test(tries) : files > 0 && files < 100 && packRanges.length === 3;
+    const well = fault === 'gone' ? files > 100 && packRanges.length === 1 : fault === 'once' ? files === 0 && /^whole, bytes=[1-9]\d+-$/.test(tries) : files > 0 && files < 100 && packRanges.length === 2;
     check(drawn && well, `${engine.name} the pack ${what}: every picture drawn, ${files} from their own files; the pack asked for: ${tries}`);
     check(!!prints && prints === await late.eval<string>(PRINTS), `${engine.name} the pack ${what}: the same pictures, in the same places, as from the whole pack`);
     packFault = null;
@@ -241,7 +241,7 @@ async function run(engine: Engine) {
     gpuFault = fault;
     [seen, ranges] = [[], []];
     const same = await tab.eval<string>(asked(pieces[one])) === own[one], { files, pieces: n } = counted(), of = pieces[one].length, on = `,bytes=${half}-`;
-    check(same && (fault === 'gone' ? files === 2 && n === of : fault === 'once' ? ranges.join() === on && n === 0 : ranges.join() === on + on && n > 0 && n < of),
+    check(same && (fault === 'gone' ? files === 1 && n === of : fault === 'once' ? ranges.join() === on && n === 0 : ranges.join() === on && n > 0 && n < of),
       `${engine.name} a GPU demo's file ${what}: its pictures are right, ${files} asked for, ${n} of its ${of} pieces from their own files`);
     gpuFault = null;
     await tab.close();
