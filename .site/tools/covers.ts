@@ -7,7 +7,8 @@
 //   Its name carries its content's hash: tools/compose.ts serves it `immutable`.
 // - The covers stay deployed as files of their own: the script falls back to them, and a page without scripts shows them.
 // Fails the build when a card's cover is missing or not WebP, or when the built grid is not what the script relies on:
-// every card an <img loading="lazy"> whose address is in the file. Any of them would quietly bring back a request each.
+// marked as the script looks for it, and every card an <img loading="lazy"> whose address is in the file. Any of them
+// would quietly bring back a request each.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
@@ -21,8 +22,8 @@ if (!cards.length) throw new Error('covers: no article cards');
 
 const source = readFileSync(join(SITE, 'web/covers.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.trim().replace(/(^|\s)\/\/ .*$/, '')).filter(Boolean).join('\n');
 if (!source.includes("'__COVERS__'")) throw new Error('covers: web/covers.js lost its placeholder');
-// How the script knows a cover's address.
-const COVER = new RegExp(/^var COVER = \/(.+)\/;$/m.exec(source)![1]);
+// How the script knows a cover's address, and the grid of every article.
+const COVER = new RegExp(/^var COVER = \/(.+)\/;$/m.exec(source)![1]), GRID = /\.closest\('\[data-motion~=([\w-]+)\]'\)/.exec(source)![1];
 
 const index = cards.map(({ cover }): [string, number] => [cover, 0]), pictures: Buffer[] = [];
 for (const row of index) {
@@ -35,6 +36,8 @@ for (const row of index) {
   pictures.push(bytes);
 }
 const grid = readFileSync(join(dist, 'articles/index.html'), 'utf8');
+const marked = grid.search(new RegExp(`<[^>]* data-motion="(?:[^"]* )?${GRID}[" ]`));
+if (marked < 0 || marked > grid.indexOf(`src="${index[0][0]}"`)) throw new Error(`covers: /articles does not mark its grid ${GRID} (pages/articles.contract), which web/covers.js waits for`);
 const covers = [...grid.matchAll(/<img [^>]*>/g)].map((m) => m[0]).filter((tag) => index.some(([address]) => tag.includes(`src="${address}"`)));
 if (covers.length !== cards.length) throw new Error(`covers: /articles draws ${covers.length} of its ${cards.length} covers by the address content-gen/cards.ts gives them`);
 for (const tag of covers) if (!tag.includes('loading="lazy"')) throw new Error(`covers: a cover of /articles is no longer a lazy image, so the browser asks for it before web/covers.js can: ${tag}`);

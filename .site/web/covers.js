@@ -1,34 +1,47 @@
 /* The article cards' covers in one request (docs/decisions.md D29). /articles asked for its 26 covers one by one, and
    for all of them again at every return. tools/covers.ts puts them end to end in one file, behind a list of what is in
-   it, and writes this script into every built page's head. The file is asked for when a page first has a card; it is
-   read as it streams, in the grid's order, and each cover becomes a blob: URL the moment its bytes are in. Until then
-   its <img> holds a transparent pixel, and the card shows the ground it always showed there.
+   it, and writes this script into every built page's head. The file is asked for when a page draws the grid of every
+   article; it is read as it streams, in the grid's order, and each cover becomes a blob: URL the moment its bytes are
+   in. A series' few covers are sooner from their own files, unless this file is here already.
+   A cover's <img> keeps the address the page gave it, and gets what to draw in `srcset`, which a browser takes over
+   `src`: a transparent pixel while the cover is on its way (the card shows the ground it always showed there), then the
+   blob: URL. So the runtime, which writes every `src` again when it starts, changes nothing: with the blob: URL in `src`,
+   Safari's engine asked for all 26 covers there and then.
    The covers are lazy images, which no browser asks for before the page's next frame: an observer, whose turn comes
    first, is early enough, so nothing of the browser's is wrapped (tools/covers.ts fails the build if they stop being
    lazy). If anything is wrong (no streams, the file missing, cut short, not pictures, silent for 20 s) each cover left
-   comes from its own file, whose address the page names as before; without scripts they all do. */
+   comes from its own file, as all of them do without scripts, or in a browser that knows no lazy images. */
 (function () {
   var PACK = '__COVERS__'; // { file, list: the bytes of its list, size: all its bytes }
   var COVER = /^\/assets\/content\/articles\/[^?]+-card\.webp\?v=/;
   var BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-  if (!self.fetch || !self.ReadableStream || !self.AbortController || !self.TextDecoder) return;
+  if (!self.fetch || !self.ReadableStream || !self.AbortController || !self.TextDecoder || !('loading' in HTMLImageElement.prototype)) return;
   // What a cover's address is answered with: '' while it is on its way. Once `listed`, one that is not here is not coming.
   var urls = {}, listed = false, asked = false;
-  var wants = new WeakMap(), images = document.getElementsByTagName('img');
-  // Every <img> of the page that names a cover, or waits for one, gets it or starts to wait. A live list, so a node
-  // the runtime moves, draws again or gives another card is seen like a new one.
+  var ours = new WeakSet(), images = document.getElementsByTagName('img');
+  // Every <img> of the page that names a cover gets it, or starts to wait. A live list, so a node the runtime moves,
+  // draws again or gives another card is seen like a new one. One that shows its cover from its own file stays.
   function look() {
     for (var i = 0; i < images.length; i++) {
-      var img = images[i], src = img.getAttribute('src') || '';
-      if (COVER.test(src)) wants.set(img, src);
-      else if (src != BLANK || !wants.has(img)) continue;
-      var cover = wants.get(img), now = urls[cover] || (listed && !(cover in urls) ? cover : BLANK);
-      if (src != now) img.setAttribute('src', now);
-      if (!asked) read();
+      var img = images[i], cover = img.getAttribute('src') || '', now = '';
+      if (COVER.test(cover)) {
+        if (!asked && img.closest('[data-motion~=every-article]')) ask();
+        if (asked && (ours.has(img) || !img.complete || !img.naturalWidth)) now = urls[cover] || (listed && !(cover in urls) ? '' : BLANK);
+      } else if (!ours.has(img)) continue;
+      if (now == (img.getAttribute('srcset') || '')) continue;
+      if (now) { ours.add(img); img.setAttribute('srcset', now); }
+      else { ours.delete(img); img.removeAttribute('srcset'); }
     }
   }
-  function read() {
+  function ask() {
+    // A reader who saves data gets the covers scrolled to, each from its own file.
+    if (navigator.connection && navigator.connection.saveData) return;
     asked = true;
+    // Chrome draws the page of a link the pointer rests on, ahead of a click that may not come: not for that.
+    if (document.prerendering) document.addEventListener('prerenderingchange', read, { once: true });
+    else read();
+  }
+  function read() {
     var stop = new AbortController(), timer = 0;
     function heard() { clearTimeout(timer); timer = setTimeout(function () { stop.abort(); }, 20000); }
     heard();

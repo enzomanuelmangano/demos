@@ -4,6 +4,7 @@
 use md from "../components/responsive.contract"
 use Container from "../components/shell.contract"
 use PatternsAppStoreQr, PatternsPlayQr from "../components/qr.contract"
+use mePicture from "../content-gen/pictures.contract"
 
 fn patternsAppStore(): string = "https://apps.apple.com/app/id6809395535"
 fn patternsPlay(): string = "https://play.google.com/store/apps/details?id=com.chesspatterns.app"
@@ -137,7 +138,7 @@ component AppsPage
             text "If you're into chess, consider giving it a try and leaving a review :)" class=Body
           // Who tells it.
           row align-items="center" gap=12 margin-top=12 data-motion="blur-in rise" data-delay="890"
-            image "/assets/content/me.webp" width=40 height=40 border-radius=20 alt="" aria-hidden=true
+            image mePicture() width=40 height=40 border-radius=20 alt="" aria-hidden=true
             column
               text "Enzo Manuel Mangano" font-size="0.875rem" line-height="1.25rem" font-weight=500 color="var(--color-text-primary)"
               link href="https://x.com/reactiive_" target="_blank" rel="noopener noreferrer" font-size="0.8125rem" line-height="1.25rem"

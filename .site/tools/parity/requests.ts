@@ -19,9 +19,10 @@
 //    pieces, each piece with its own file's bytes. The file cut short, or its demo closed on the way and opened again (in
 //    the framed app): it goes on where it was. The file gone, or cut short each time: what it did not give comes from
 //    the pieces' own files. Then Art Gallery opened for real: in Chrome on a software GPU, so in CI too.
-// 7. The site's own pages, a page of each kind scrolled to its end: every picture drawn, and no more asked for than its
-//    budget; then again in the same tab. The covers' file gone, or cut short halfway: every cover is drawn all the same,
-//    what the file did not give from the covers' own files.
+// 7. The site's own pages, a page of each kind scrolled to its end: every picture drawn, no more asked for than its
+//    budget, and the covers' file only by /articles; then again in the same tab: none. The covers' file whole, gone, or
+//    cut short halfway: every card draws its own cover, what the file did not give from the covers' own files; and once
+//    the page's runtime starts (the menu pressed) no cover is asked for again, as Safari's engine did.
 // --list prints the requests of each step.
 import { join } from 'node:path';
 import { launch, newPage } from './cdp.ts';
@@ -33,12 +34,11 @@ if (!/^http:\/\/(127\.0\.0\.1|localhost)(:|$)/.test(origin)) throw new Error(`re
 const BUDGET = { demos: 70, app: 40, again: 20 };
 const PICTURE = /^\/demos\/app\/assets\/(?:app-icons\/|web\/home-wallpaper)/, PACK = /^\/demos\/app\/assets\/launcher-/;
 const SCRIPT = /^\/demos\/app\/app-[^/]+\.js$/, SENT = "(the app's script is sent)";
-// The site's pages, one of each kind, in one tab: how many of the site's pictures each may ask for, the first time (the
-// tab's icon is the first page's) and again. /apps' and /course's faces have no hash in their address, so a return
-// revalidates them (Safari's engine twice).
-const PAGES: Record<string, [first: number, again: number]> = {
-  '/': [1, 0], '/articles': [0, 0], '/series/thoughts': [0, 0], '/articles/checkbox-interactions': [0, 0], '/apps': [1, 2], '/course': [1, 2],
-  '/inspirations': [0, 0], '/demos/toast': [1, 0],
+// The site's pages, one of each kind, in one tab: how many of the site's pictures each may ask for the first time (the
+// tab's icon is the first page's). A return asks for none.
+const PAGES: Record<string, number> = {
+  '/': 1, '/articles': 0, '/series/thoughts': 3, '/articles/the-hidden-gems-of-react-native': 6, '/articles/checkbox-interactions': 0, '/apps': 1,
+  '/course': 1, '/inspirations': 0, '/demos/toast': 1,
 };
 const OF_THE_SITE = /^\/(?!demos\/app\/).*\.(?:webp|avif|png|jpe?g|gif|svg|ico)$/, COVERS = /^\/assets\/covers-/, COVER = /-card\.webp$/;
 const GPU_PACK = /^\/demos\/app\/assets\/gpu-/, GPU_PIECE = /^\/demos\/app\/assets\/demos-gpu-images\/chunks\/.*\.\d+$/;
@@ -250,23 +250,40 @@ async function run(engine: Engine) {
     await Bun.sleep(700); // what the page still asks for
     return { drawn, pictures: seen.filter((p) => OF_THE_SITE.test(p)), covers: seen.filter((p) => COVERS.test(p)).length, own: seen.filter((p) => COVER.test(p)).length, on: await tab.eval<number>(`${SEEN}.length`) };
   };
-  const site = await engine.tab(1440), leave = async () => { await site.goto('/robots.txt'); await Bun.sleep(300); }; // (for which Chrome asks for an icon of its own)
+  const site = await engine.tab(1440), leave = async () => { await site.goto('/robots.txt'); await Bun.sleep(300); };
+  seen = [];
   await leave();
-  for (const [path, [first, again]] of Object.entries(PAGES)) {
-    const a = await toItsEnd(site, path);
+  // For a page without an icon Chrome asks for one of its own, once: here, not on the first page's count.
+  for (const t = Date.now(); engine.name === 'chrome' && !seen.includes('/favicon.ico') && Date.now() - t < 5000;) await Bun.sleep(50);
+  for (const [path, budget] of Object.entries(PAGES)) {
+    const a = await toItsEnd(site, path), grid = path === '/articles' ? 1 : 0;
+    // /apps draws a still where the browser has no WebGPU (web/gpu-guard.js), as CI's Chrome has none.
+    const most = budget + (path === '/apps' && await site.eval<boolean>(`document.documentElement.hasAttribute('data-gpu')`) ? 1 : 0);
     await leave();
-    const b = await toItsEnd(site, path), most = engine.name === 'webkit' ? Math.max(first, again) : again; // a private session (above)
+    const b = await toItsEnd(site, path), [again, file] = engine.name === 'webkit' ? [most, grid] : [0, 0]; // a private session (above)
     await leave();
-    check(a.drawn && b.drawn && a.pictures.length <= first && b.pictures.length <= most, `${engine.name} ${path}: ${a.on} pictures drawn, ${a.pictures.length} asked for (at most ${first}); again ${b.pictures.length} (at most ${most})`);
+    check(a.drawn && b.drawn && a.pictures.length <= most && a.covers === grid && b.pictures.length <= again && b.covers <= file,
+      `${engine.name} ${path}: ${a.on} pictures drawn, ${a.pictures.length} asked for (at most ${most}), ${a.covers} file of covers; again ${b.pictures.length} (at most ${again}), ${b.covers}`);
     if (args.includes('--list')) console.log([...a.pictures, '-- again', ...b.pictures].map((p) => `       ${p}`).join('\n'));
   }
   await site.close();
+  // The bytes each card's cover is drawn from, summed, are its own file's.
+  const theirOwn = async (tab: Tab) => {
+    const cards = await tab.eval<[string, number][]>(`Promise.all([...document.images].filter((i) => /-card\\.webp\\?v=/.test(i.getAttribute('src'))).map(async (i) => [i.getAttribute('src'), (${sum})(new Uint8Array(await (await fetch(i.currentSrc)).arrayBuffer()))]))`);
+    return (await Promise.all(cards.map(async ([address, s]) => s === sum(new Uint8Array(await (await fetch(origin + address)).arrayBuffer()))))).filter(Boolean).length;
+  };
   for (const fault of [null, 'gone', 'cut short halfway'] as const) {
     const tab = await engine.tab(390);
     coversFault = fault;
     const { drawn, covers, own, on } = await toItsEnd(tab, '/articles');
     coversFault = null;
-    check(drawn && on > 20 && covers === 1 && (fault ? fault === 'gone' ? own === on : own > 0 && own < on : own === 0), `${engine.name} the covers' file ${fault ?? 'whole'}: ${on} covers drawn, ${own} from their own files`);
+    seen = [];
+    await tab.eval(`document.querySelector('[aria-controls="mobile-menu"]').click()`);
+    const started = await until(tab, `document.querySelector('[aria-controls="mobile-menu"]').getAttribute('aria-expanded') === 'true'`);
+    await Bun.sleep(1000);
+    const later = seen.filter((p) => COVER.test(p) || COVERS.test(p)).length, its = await theirOwn(tab);
+    check(drawn && on > 20 && its === on && covers === 1 && (fault ? fault === 'gone' ? own === on : own > 0 && own < on : own === 0) && started && later === 0,
+      `${engine.name} the covers' file ${fault ?? 'whole'}: ${on} covers drawn, ${its} the right ones, ${own} from their own files; ${started ? `${later} asked for once the runtime starts` : 'the runtime did NOT start'}`);
     await tab.close();
   }
 }

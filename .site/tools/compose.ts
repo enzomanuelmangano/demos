@@ -196,22 +196,27 @@ for (const [base, r] of [['/', siteRoutes], [BASE, demosRoutes]] as const) {
 }
 // The launcher's pack and the GPU demos': their names carry their content's hash.
 for (const src of alternations(`^${esc(BASE)}`, [launcher.file, ...gpu.files].map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
-// The site's fonts and the phone's still: their URLs carry a content hash (?v=, tools/head.ts), so they may be cached
-// for good.
-routes.push({ src: '^/assets/fonts/.*$', headers: immutable, continue: true });
-routes.push({ src: '^/assets/images/demos/sim-still\\.webp$', headers: immutable, continue: true });
-// The articles' pictures: their addresses name their bytes (?v=, tools/gen-content.ts; a formula's its TeX), and so does
-// the one file the cards' covers travel in (tools/covers.ts, decisions.md D29). A page that names one otherwise would
-// keep an old picture for good: the compose fails. By name, here and below: a header reaches a 404 too.
+// The site's own files whose address names their bytes. By name, here and below: a header reaches a 404 too.
+const named = [{ type: 'query', key: 'v' }];
 {
-  const files = (d: string) => (readdirSync(join(staticDir, d), { recursive: true, encoding: 'utf8' })).map((f) => `${d}/${f}`).filter((f) => statSync(join(staticDir, f)).isFile()).sort();
-  const covers = readdirSync(join(staticDir, 'assets')).filter((f) => /^covers-[0-9a-f]{16}\.bin$/.test(f));
+  const files = (d: string) => readdirSync(join(staticDir, d), { recursive: true, encoding: 'utf8' }).map((f) => `${d}/${f}`).filter((f) => statSync(join(staticDir, f)).isFile()).sort();
+  const forGood = (list: string[], when: Pick<Route, 'has'> = {}) => { for (const src of alternations('^/', list.map(esc), '$')) routes.push({ src, ...when, headers: immutable, continue: true }); };
+  // The hash in the name: a formula's drawing (tools/gen-content.ts), and the one file the cards' covers travel in
+  // (tools/covers.ts, decisions.md D29).
+  const formula = (f: string) => /\/math-\w+\.svg$/.test(f), articles = files('assets/content/articles');
+  const covers = files('assets').filter((f) => /^assets\/covers-[0-9a-f]{16}\.bin$/.test(f));
   if (covers.length !== 1) throw new Error(`compose: ${covers.length} files of covers in the site build (tools/covers.ts writes one)`);
-  for (const f of readdirSync(staticDir, { recursive: true, encoding: 'utf8' })) {
-    if (!/\.(?:html|js)$/.test(f) || f.startsWith(`${MOUNT.slice(1)}/`)) continue;
-    for (const [url] of readFileSync(join(staticDir, f), 'utf8').matchAll(/\/assets\/content\/articles\/[\w./-]+(?:\?[\w=]*)?/g)) if (!/\?v=[0-9a-f]{10}$|\/math-\w+\.svg$/.test(url)) throw new Error(`compose: ${f} names ${url}, an article's picture, without its bytes' hash`);
+  forGood([...covers, ...articles.filter(formula)]);
+  // The hash after it (`?v=`): the articles' pictures and the faces (tools/gen-content.ts), the phone's still and /apps's
+  // (tools/head.ts). Without it they are asked for again at every visit; a page that names one so fails the compose.
+  forGood([...articles.filter((f) => !formula(f)), 'assets/content/faces.webp', 'assets/content/me.webp', 'assets/images/demos/sim-still.webp', ...files('stills')], { has: named });
+  for (const f of files('.')) {
+    if (!/\.(?:html|js)$/.test(f) || f.startsWith(`./${MOUNT.slice(1)}/`)) continue;
+    for (const [url] of readFileSync(join(staticDir, f), 'utf8').matchAll(/\/(?:assets\/content\/(?:articles\/[\w./-]+|faces\.webp|me\.webp)|assets\/images\/demos\/sim-still\.webp|stills\/[\w./-]+)(?:\?[\w=]*)?/g)) if (!/\?v=[0-9a-f]{10}$/.test(url) && !formula(url)) throw new Error(`compose: ${f} names ${url}, a picture, without its bytes' hash`);
   }
-  for (const src of alternations('^/', [`assets/${covers[0]}`, ...files('assets/content/articles')].map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
+  // The fonts. The one every page preloads has its hash after it too (tools/head.ts). The two whole ones, for the
+  // characters it lacks (web/head.css), have none, and are kept all the same: a new version of one takes a new name.
+  forGood(files('assets/fonts'));
 }
 // A demo post's QR code: drawn from the address it opens, the same at every build. A month.
 for (const src of alternations('^/assets/content/demos/', LEGACY_DEMO_POSTS.map(esc), '/qr\\.svg$')) routes.push({ src, headers: { 'cache-control': 'public, max-age=2592000' }, continue: true });
@@ -219,7 +224,6 @@ for (const src of alternations('^/assets/content/demos/', LEGACY_DEMO_POSTS.map(
 // in-app navigation, a demo's open and close included (a 304 each time). The pages name the tab's icon by its bytes
 // (?v=, tools/seo/metadata.ts): that address for good.
 const pwa = readdirSync(join(staticDir, 'pwa'), { recursive: true }).map((f) => `/pwa/${f}`).filter((f) => f.endsWith('.png')).sort();
-const named = [{ type: 'query', key: 'v' }];
 routes.push({ src: '^/favicon\\.ico$', has: named, headers: immutable, continue: true });
 routes.push({ src: '^/favicon\\.ico$', missing: named, headers: { 'cache-control': 'public, max-age=604800' }, continue: true });
 for (const src of alternations('^', ['/manifest.json', ...pwa, `${BASE}manifest.json`, `${BASE}assets/icon.png`].map(esc), '$')) routes.push({ src, headers: { 'cache-control': 'public, max-age=604800' }, continue: true });

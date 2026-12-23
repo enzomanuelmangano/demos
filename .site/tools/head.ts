@@ -7,7 +7,7 @@ import { NOT_IN_APP } from './demos-web/legacy-posts.ts';
 
 const site = join(import.meta.dir, '..');
 const preloads: string[] = [];
-const hashed = (f: string) => `/${f}?v=${new Bun.CryptoHasher('sha256').update(readFileSync(join(site, f))).digest('hex').slice(0, 10)}`;
+const hashed = (f: string) => `/${f.replace(/^public\//, '')}?v=${new Bun.CryptoHasher('sha256').update(readFileSync(join(site, f))).digest('hex').slice(0, 10)}`;
 // web/content.css (the content pages' rules, branch site-content) follows head.css in the same sheet.
 const css = (readFileSync(join(site, 'web/head.css'), 'utf8') + '\n' + readFileSync(join(site, 'web/content.css'), 'utf8'))
   .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -17,7 +17,8 @@ const css = (readFileSync(join(site, 'web/head.css'), 'utf8') + '\n' + readFileS
   // preloaded by a head link (below). The ASCII subset of Inter, with fonttools:
   // pyftsubset assets/fonts/InterVariable.woff2 --unicodes=U+0020-007E --layout-features+=tnum --flavor=woff2 --output-file=assets/fonts/InterAscii.woff2
   .replace(/url\(@hashed:([^)]+)\)/g, (_, f: string) => { const href = hashed(f); preloads.push(href); return `url(${href})`; })
-  // url(@versioned:<path>): the same address, not preloaded (the phone's still, which web/sim-hint.js asks for by it too).
+  // url(@versioned:<path>): the same address, not preloaded (the phone's still, which web/sim-hint.js asks for by it
+  // too; /apps's). A file of public/ is served from the root.
   .replace(/url\(@versioned:([^)]+)\)/g, (_, f: string) => `url(${hashed(f)})`);
 const text = `(function(){var s=document.createElement('style');s.textContent=${JSON.stringify(css)};document.head.appendChild(s)})();`;
 const path = join(site, 'app.json');

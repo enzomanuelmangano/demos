@@ -317,4 +317,4 @@ html[data-still] [data-motion~=sim-still]{opacity:1}
    GPU load still failing after its retries and reloads): a still of
    the surface's first pose (public/stills/apps-ghost.webp, 1280 x 920, the 640 x 460 stage at 2x, shot from the live
    surface with the stage's mask off), instead of an empty 460 px. */
-html[data-gpu] [data-motion~=apps-stage]{background:url(/stills/apps-ghost.webp) center/100% 100% no-repeat}
+html[data-gpu] [data-motion~=apps-stage]{background:url(@versioned:public/stills/apps-ghost.webp) center/100% 100% no-repeat}

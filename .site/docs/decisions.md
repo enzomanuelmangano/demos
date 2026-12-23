@@ -1012,42 +1012,55 @@ against its own file, and the file gone, cut short, and stopped and gone on with
 
 ## D29. The site's own pictures: a request a page, none at a return (2026-12-23)
 
-With the app's pictures in packs (D27, D28), the site's own pages were what asked for the most. `/articles` asked for its
-26 covers one by one, and for all 26 again at every visit (`max-age=0`: a 304 each is a request all the same); `/course`
-for its 26 faces, up to 1000 px of JPEG each for a 40 px circle; an article or a demo post for up to five icons of a few
-hundred bytes. Now a page asks for its pictures once, and for none when it is opened again.
+With the app's pictures in packs (D27, D28), the site's own pages were what asked for the most. `/articles` asked for
+its 26 covers one by one, and for all 26 again at every visit (`max-age=0`: a 304 each is a request all the same);
+`/course` for its 26 faces, up to 1000 px of JPEG each for a 40 px circle; an article or a demo post for up to five
+icons of a few hundred bytes. Now a page asks for its pictures once, and for none when it is opened again.
 
-- **The covers travel in one file.** `tools/covers.ts` (a step of `bun run build`) writes them end to end, behind a list of
-  what is in it, into `assets/covers-<content hash>.bin`, in the grid's order, and `web/covers.js` into every page's head:
-  any page can lead to the grid without a new document. The file is asked for when a page first has a card, and read as it
-  streams; each cover becomes a `blob:` URL the moment its bytes are in, and holds one transparent pixel until then.
-  Nothing of the browser's is wrapped, as D27 and D28 had to: a card's cover is a lazy image, which no browser asks for
-  before the next frame, so a `MutationObserver`, whose turn comes first, is early enough.
-- **The covers stay deployed**, and the pages go on naming them: without scripts they are drawn from there, and so is each
-  cover the file did not give (missing, cut short, answered by a network's filter, silent for 20 s).
-- **The small icons are drawn in the page** (`components/icons.contract`), as the reference's are: GitHub's mark, the star,
-  the fork, the chevron, the copy button's.
+- **The covers of `/articles` travel in one file.** `tools/covers.ts` (a step of `bun run build`) writes them end to
+  end, behind a list of what is in it, into `assets/covers-<content hash>.bin`, in the grid's order, and `web/covers.js`
+  into every page's head: any page can lead to the grid without a new document. The file is asked for when a page draws
+  the grid of every article (`every-article`, `pages/articles.contract`), and read as it streams; each cover becomes a
+  `blob:` URL the moment its bytes are in, and holds one transparent pixel until then. Nothing of the browser's is
+  wrapped, as D27 and D28 had to: a card's cover is a lazy image, which no browser asks for before the next frame, so a
+  `MutationObserver`, whose turn comes first, is early enough.
+- **A cover's `<img>` keeps the address the page gave it**, and gets what to draw in `srcset`. With the `blob:` URL in
+  `src`, Safari's engine asked for all 26 covers at the first press on the page: the runtime writes every `src` again
+  when it starts, and that engine asks at once, before the observer's turn.
+- **A series keeps its covers' own files**, eleven at most: they are in sooner from there than from a file whose last
+  bytes may be theirs, and a return asks for none either way. If the file is in already, they come from it.
+- **What it costs**: a phone that opens `/articles` and never scrolls downloads 362 KB, where it downloaded the 81 KB of
+  the covers near its screen. Not for a reader who saves data (`navigator.connection.saveData`), and not for a page
+  Chrome draws ahead while the pointer rests on its link: the file waits for the click.
+- **The covers stay deployed**, and the pages go on naming them: without scripts they are drawn from there, and so is
+  each cover the file did not give (missing, cut short, answered by a network's filter, silent for 20 s).
+- **The small icons are drawn in the page** (`components/icons.contract`), as the reference's are: GitHub's mark, the
+  star, the fork, the chevron, the copy button's.
 - **The faces are one picture**: `tools/gen-content.ts` puts them in a strip of 128 px squares (77 KB; they were 870),
   and each card shows the square of its place (`object-fit: cover` and an `object-position`), so it needs no script.
-- **An address names its bytes.** `tools/gen-content.ts` ends an article's pictures' addresses with `?v=<content hash>`, as
-  the fonts' are (`tools/head.ts`, which now does it for `/demos`'s still too), and `compose.ts` serves them `immutable`.
-  The tab's icon had one already; without it, and the home screen's icons and the manifests: a week. A demo post's QR code,
-  drawn from the address it opens: a month.
-- **Loud.** The build fails when a card's cover is not WebP, is not a lazy image any more, or has an address the script does
-  not know; the compose, when a page names an article's picture without its hash. `tools/parity/requests.ts` counts the
-  pictures a page of each kind asks for, the first time and again, in Chrome and WebKit, and tries the covers' file gone and
-  cut short.
+- **An address names its bytes.** `tools/gen-content.ts` ends the addresses of an article's pictures and of the faces
+  with `?v=<content hash>`, as the fonts' are (`tools/head.ts`, which now does it for the stills of `/demos` and `/apps`
+  too), and `compose.ts` serves that address `immutable`; the same file asked for without it is revalidated. A formula's
+  drawing has the hash in its name. The tab's icon had one after it already; without it, and the home screen's icons and
+  the manifests: a week. A demo post's QR code, drawn from the address it opens: a month.
+- **Loud.** The build fails when a card's cover is not WebP, is not a lazy image any more, or has an address the script
+  does not know, or when `/articles` no longer marks its grid; the compose, when a page names one of these pictures
+  without its hash. `tools/parity/requests.ts` counts the pictures and the covers' files a page of each kind asks for,
+  the first time and again, in Chrome and WebKit; tries the covers' file gone and cut short; holds each cover to its own
+  file's bytes; and starts the runtime, after which no cover may be asked for. (CI runs it in Chrome; run WebKit's by
+  hand: `--pw`.)
 
 Requests in Chrome at 1440, the pictures among them in brackets, before and after:
 
 | page | cold | opened again |
 |---|---|---|
 | `/articles` | 56 (27) / 31 (2: the covers' file, the tab's icon) | 27 (26) / 1 (0) |
-| `/course` | 31 (27) / 6 (2) | 27 (26) / 2 (1) |
-| an article (`checkbox-interactions`) | 32 (6) / 27 (1) | 7 (5) / 2 (0) |
+| `/course` | 31 (27) / 6 (2) | 27 (26) / 1 (0) |
+| a series (`thoughts`) | 9 (4) / 9 (4) | 4 (3) / 1 (0) |
+| an article (`the-hidden-gems-of-react-native`) | 13 (8) / 12 (7) | 8 (7) / 1 (0) |
+| an article (`checkbox-interactions`) | 32 (6) / 27 (1) | 6 (5) / 2 (0) |
 | a demo post on a phone (`toast`) | 34 (6) / 29 (1) | 6 (5) / 1 (0) |
 
-`/course`'s strip and `/apps`' face are named by the pages, not by the content, so they have no hash yet and a return
-revalidates them. The pages draw the same pixels, but for the faces (smaller pictures of the same people) and the small
-icons, which a browser puts at their exact place where it put a picture's box on a whole pixel (half a pixel at most).
-The covers come in sooner on every line tried (perf.md).
+The pages draw the same pixels, but for the faces (smaller pictures of the same people) and the small icons, which a
+browser puts at their exact place where it put a picture's box on a whole pixel (half a pixel at most). The covers come
+in sooner on every line tried (perf.md).

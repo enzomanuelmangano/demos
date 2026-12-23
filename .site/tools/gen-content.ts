@@ -8,8 +8,9 @@
 //   bun tools/gen-content.ts [--refresh-repos]
 //
 // Writes content-gen/ (captured by Exact, gitignored): articles/<slug>.ts, docs/<slug>.ts, posts/demo-<slug>.ts (the
-// demo posts, /demos/<slug>, D25), index.ts (a loader per page, the slug lists and the article cards); and assets/content/<kind>/<slug>/… (the images, WebP where smaller,
-// gitignored). An MDX construct the converter does not know fails the build, naming the file and line.
+// demo posts, /demos/<slug>, D25), index.ts (a loader per page, the slug lists and the article cards), pictures.contract
+// (the addresses of the pictures the pages name: the faces, D29); and assets/content/<kind>/<slug>/… (the images, WebP
+// where smaller, gitignored). An MDX construct the converter does not know fails the build, naming the file and line.
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkMdx from 'remark-mdx';
@@ -341,7 +342,7 @@ async function convert(page: Page, meta: any) {
     const r = mj!.tex2svg(tex, display);
     const dir = join(ASSETS, page.kind, page.slug);
     mkdirSync(dir, { recursive: true });
-    const name = `math-${Bun.hash(`${display}:${tex}`).toString(36)}.svg`;
+    const name = `math-${Bun.hash(r.svg).toString(36)}.svg`; // by its bytes: compose serves it `immutable`
     writeFileSync(join(dir, name), r.svg);
     return { src: `${ASSET_URL}/${page.kind}/${page.slug}/${name}`, ...r };
   };
@@ -706,6 +707,11 @@ await sharp({ create: { width: faces.length * FACE, height: FACE, channels: 3, b
   .composite(await Promise.all(faces.map(async (f, i) => ({ input: await face(f).png().toBuffer(), left: i * FACE, top: 0 }))))
   .webp({ quality: 85, effort: 6 }).toFile(join(ASSETS, 'faces.webp'));
 await face('pfp.png').webp({ quality: 85, effort: 6 }).toFile(join(ASSETS, 'me.webp'));
+writeFileSync(join(OUT, 'pictures.contract'), [
+  "// Written by tools/gen-content.ts: the addresses of the pictures the pages themselves name, each with its bytes' hash.",
+  ...['faces', 'me'].map((name) => `fn ${name}Picture(): string = "${address(`${name}.webp`, join(ASSETS, `${name}.webp`))}"`),
+  '',
+].join('\n'));
 // Every page converted: swap the new tree in (two renames on one filesystem; the old tree removed after).
 const OLD = join(SITE, '.content-gen.old');
 rmSync(OLD, { recursive: true, force: true });

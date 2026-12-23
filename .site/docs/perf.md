@@ -376,12 +376,14 @@ navigation, before / after:
 
 | width, line | first cover in | every cover in view in | LCP |
 |---|---|---|---|
-| 1440, 9 Mbps, 170 ms | 691 / 469 | 853 / 545 | 872 / 812 |
-| 1440, 1.6 Mbps, 150 ms | 1310 / 609 | 2194 / 1617 | 1948 / 1292 |
-| 390, 9 Mbps, 170 ms | 616 / 449 | 649 / 455 | 620 / 796 |
-| 390, 1.6 Mbps, 150 ms | 886 / 606 | 1053 / 820 | 900 / 736 |
+| 1440, 9 Mbps, 170 ms | 689 / 454 | 841 / 536 | 852 / 792 |
+| 1440, 1.6 Mbps, 150 ms | 1305 / 627 | 2192 / 1621 | 1940 / 1296 |
+| 390, 9 Mbps, 170 ms | 615 / 452 | 640 / 461 | 620 / 804 |
+| 390, 1.6 Mbps, 150 ms | 884 / 624 | 1050 / 826 | 896 / 740 |
 
 - A lazy image is asked for once the page is laid out; the covers' file as soon as the first card is parsed.
 - The one LCP that reads later is Chrome's bookkeeping. The covers are in before their cards start to fade in; Chrome does
   not count what it paints at zero opacity, and nothing repaints during the fade. On the filmstrip the first card fades in
   with its cover from 497 ms; before, it faded in empty and the cover appeared at 611 ms.
+- A series' page, whose covers still come from their own files, is as it was (`react-native-toolbelt`, medians of 5, first
+  cover in: 593 / 591, 789 / 795, 593 / 592, 796 / 802).

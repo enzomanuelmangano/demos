@@ -2,6 +2,7 @@
 // (framer: 20 px, 400 ms, cubic-bezier(.25,.46,.45,.94)), its link, and the testimonials in balanced columns (1, 2
 // from 768 px, 3 from 1024 px: web/head.css `masonry`), each a flat card that darkens under the pointer.
 use md, sm from "../components/responsive.contract"
+use facesPicture from "../content-gen/pictures.contract"
 
 shape Testimonial
   author: string
@@ -69,7 +70,7 @@ component TestimonialCard
           view position="relative" flex-shrink=0
             // Its square in the strip of all the faces (tools/gen-content.ts), one request for the page: `cover` fits the
             // strip to the box's height, the position picks the square.
-            image "/assets/content/faces.webp" alt=t.author width=40 height=40 border-radius=9999 object-fit="cover" object-position=`${place * 100 / (testimonials().length - 1)}% 50%` display="block"
+            image facesPicture() alt=t.author width=40 height=40 border-radius=9999 object-fit="cover" object-position=`${place * 100 / (testimonials().length - 1)}% 50%` display="block"
             SocialBadge(x=t.x)
           column min-width=0 flex=1
             text t.author role="heading" aria-level=4 font-size="0.875rem" line-height="1.25rem" font-weight=500 color="var(--color-text-primary)"
