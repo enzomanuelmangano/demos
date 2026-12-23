@@ -135,7 +135,7 @@ if (accounts) {
   run('bun tools/storage-bridge.ts --check-key');
 }
 run('bun run build', { env: { EXACT: siteExact, SITE_ORIGIN: env.SITE_ORIGIN || 'https://reactiive.io' } });
-// Parity with the old Next site, whose heads are kept in the repo (tools/parity/head-live.json): it asks no site for anything.
+// Parity with the old Next site, whose heads are kept in the repo (.content/head-live.json): it asks no site for anything.
 if (env.SKIP_HEAD_PARITY !== '1') { step('head parity with the old site'); run('bun tools/parity/head-diff.ts --ours dist'); }
 
 // ---- 3. compose ----------------------------------------------------------------------------------------------------

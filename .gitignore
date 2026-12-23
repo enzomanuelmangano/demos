@@ -24,7 +24,6 @@ npm-debug.*
 
 # Agent tooling (local).
 CLAUDE.md
-/knowledge-base/
 .agents/
 skills-lock.json
 mcp.json

@@ -4,7 +4,7 @@
 // script run, for every heading, paragraph, list item and code block of live's <main> (compared with the whitespace
 // taken out), every heading at its level, every link, picture and video. Exit 1 when one is missing.
 //   bun tools/parity/post-content.ts [--ours dist] [--live https://reactiive.io] [--refresh] [--route /demos/x]
-// Live's pages are cached for a day in .out/head-live/ (shared with head-diff.ts). The accepted differences: the
+// Live's pages are cached for a day in .out/head-live/. The accepted differences: the
 // GitHub links to src/animations/<name> (404 on GitHub) point at .legacy/, and live's two modal buttons are mail links.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';

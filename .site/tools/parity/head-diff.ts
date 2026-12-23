@@ -8,8 +8,10 @@
 //
 // Ours is read from a built tree (default dist, after tools/seo/postbuild.ts) or fetched from --ours-url. A route with
 // no built page is skipped (listed), or an error with --strict.
-// The old site's side ("live" below) is in head-live.json: the old site has not changed since the cutover (2026-11-27),
-// and asking it for every page cost 174 requests at every build of this one. --refresh asks it again and writes the file.
+// The old site's side ("live" below) is in .content/head-live.json: the old site has not changed since the cutover
+// (2026-11-27), and asking it for every page cost 174 requests at every build of this one. --refresh asks it again and
+// writes the file, unless it answered a page with an error; with --route it asks for those pages alone and writes nothing.
+// --live is for --refresh.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { allPages, headTags, htmlFile, livePath, renderTags, type PageMetadata } from '../seo/metadata.ts';
@@ -26,7 +28,7 @@ const oursUrl = opt('--ours-url')?.replace(/\/$/, '');
 const strict = args.includes('--strict');
 const generated = args.includes('--generated');
 const only = args.flatMap((a, i) => (args[i - 1] === '--route' ? [a] : []));
-const KEPT = join(import.meta.dir, 'head-live.json'), refresh = args.includes('--refresh');
+const KEPT = join(site, '.content/head-live.json'), refresh = args.includes('--refresh');
 type Kept = { status: number; body: string };
 const kept: Record<string, Kept> = refresh ? {} : JSON.parse(readFileSync(KEPT, 'utf8'));
 
@@ -46,13 +48,13 @@ function bare(html: string): string {
 /** What is kept of an old page: what headOf reads of it. A root file is kept whole. */
 const reduced = (path: string, body: string) => (/\.\w+$/.test(path) ? body
   : [...(bare(body).match(/<title>[^<]*<\/title>|<(?:meta|link)\b[^>]*>/g) ?? []), '</head>', ...(body.match(/<script type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>/g) ?? [])].join('\n'));
-/** A path the old site does not have is a 404, as it would answer. */
+/** A path that was never asked for has no answer (status 0), which is not the old site's 404. */
 async function oldSite(path: string): Promise<Kept> {
   if (refresh) {
     const r = await fetch(live + path, { headers: { 'user-agent': 'head-diff (parity check)' } });
     kept[path] = { status: r.status, body: reduced(path, await r.text()) };
   }
-  return kept[path] ?? { status: 404, body: '' };
+  return kept[path] ?? { status: 0, body: '' };
 }
 async function ours(path: string, file: string): Promise<string | undefined> {
   if (generated) { const m = allPages().find((p) => p.path === (path === '/this-page-does-not-exist' ? '/404' : path))!; const ld = jsonLd(m); return `<head>${renderTags(headTags(m))}${ld ? jsonLdScript(ld) : ''}</head>`; }
@@ -135,7 +137,7 @@ for (const m of allPages()) {
   if (o === undefined) { if (strict) report(m.path, ['  not built']); else skipped.push(m.path); continue; }
   // A page new on this site: the live site answers 404 for it until the site goes live; nothing to compare.
   if (m.newPage && l.status === 404) { console.log(`new  ${m.path} (not on the live site yet)`); continue; }
-  const lines = l.status === want ? diffHeads(expectedLive(m, headOf(l.body)), headOf(o)) : [`  live answers ${l.status}, expected ${want}`];
+  const lines = l.status === want ? diffHeads(expectedLive(m, headOf(l.body)), headOf(o)) : [l.status ? `  live answers ${l.status}, expected ${want}` : `  ${lp} is not in ${KEPT.slice(site.length + 1)}: run with --refresh`];
   report(m.path, lines);
 }
 
@@ -171,6 +173,8 @@ for (const [path, generated, norm] of files) {
   }
   report(`${path}${built === undefined ? ' (generator output; not in the built tree)' : ''}`, lines);
 }
-if (refresh && !only.length) writeFileSync(KEPT, `${JSON.stringify(Object.fromEntries(Object.entries(kept).sort(([a], [b]) => (a < b ? -1 : 1))), null, 1)}\n`);
+const errors = Object.entries(kept).filter(([, { status }]) => ![200, 404].includes(status));
+if (refresh && errors.length) console.log(`not written: the old site answered ${errors.map(([path, { status }]) => `${path} ${status}`).join(', ')}`);
+else if (refresh && !only.length) writeFileSync(KEPT, `${JSON.stringify(Object.fromEntries(Object.entries(kept).sort(([a], [b]) => (a < b ? -1 : 1))), null, 1)}\n`);
 console.log(`\n${ok} ok, ${failed} different${skipped.length ? `, ${skipped.length} not built (skipped): ${skipped.join(' ')}` : ''}`);
 process.exit(failed ? 1 : 0);
