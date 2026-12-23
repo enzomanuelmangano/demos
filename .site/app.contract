@@ -212,7 +212,9 @@ component App
     counted = true
   // /demos's frame (pages/demos.contract DemosSim): its page loads 200 ms in (the hero has painted; was 1.6 s, then
   // 600 ms: the frame's start runs in its own process, D18) once its box is within a viewport of the window; it shows
-  // when the app says its launcher answers (web/sim-hint.js `ready`), else 800 ms after the frame's load (fallback).
+  // when the app says its launcher answers and is drawn (web/sim-hint.js `ready`). Fallback, for an app that never says
+  // so: 60 s after the frame's load, which no longer waits for the launcher's pictures (D27; it was 800 ms). As long as
+  // the app itself tries (tools/demos-web/bridge.js), and longer than its pictures may stay silent (launcher-pack.js).
   state simSettled = false
   state simNear = false
   state simFramed = false
@@ -246,7 +248,7 @@ component App
     if simSettled and keepNear and wide
       keepFramed = true
   task keepReveal when keepFramed and not keepLive
-    after(800, keepShow)
+    after(60000, keepShow)
   action keepShow
     keepLive = true
   task sim when not simSettled
@@ -260,7 +262,7 @@ component App
     if simSettled and simNear and not wide
       simFramed = true
   task reveal when simFramed and not simLive
-    after(800, showSim)
+    after(60000, showSim)
   action showSim
     simLive = true
   action follow(url: string)

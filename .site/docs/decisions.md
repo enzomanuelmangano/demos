@@ -547,7 +547,7 @@ inside the app's own renderer process and the page's, per interaction; site vs t
   process, so it never competed with them on the page's main thread; live 1.0-1.3 s sooner on cable and 4g (perf.md).
 - **The frame shows when the app answers** (owner, 2026-11-26: "very often the sim is not responsive at once"): the
   bridge posts `{ demos: 'ready' }` once the launcher's pager is driven, and the page shows the frame then
-  (`[data-ready]`, web/sim-hint.js); the frame's load + 800 ms stays as the fallback. Before, the still (a picture,
+  (`[data-ready]`, web/sim-hint.js); the frame's load + 800 ms stays as the fallback (60 s since D27). Before, the still (a picture,
   blind to the pointer) stayed ~0.8 s after the app could answer, and a tap in that time was lost. Headed Chrome,
   local: shown and answering at ~0.7 s from navigation (was ~1.9 s).
 - **The sandbox costs the frame its HTTP cache.** Measured: a repeat visit to `/demos` re-downloads every file of the
@@ -887,3 +887,70 @@ Supersedes the subscription parts of D15 and of the owner's 2026-11-23 "status a
   is bought).
 - The only purchase endpoint any code calls stays `cancel-subscription`. Signed out: unchanged.
 - `tools/local-env/account-parity.ts`: these screens differ from live on purpose and are checked by their text.
+
+## D27. The launcher's pictures are one request (2026-12-23)
+
+The launcher shows a wallpaper and every demo's icon, and it loads the icons of all its pages at once (its pager's
+`eager`, `modules/web/index.js`). As files that was **107 requests a visit, two thirds of all a visit to `/demos` made**
+(162 cold), and a host counts and serves each one, a 304 included. They were asked for again far more often than they
+changed:
+
+- Chrome's sandboxed frame has no HTTP cache (D18): all 107, at every visit.
+- On a phone (the app full screen, D20) a return visit revalidated all 107 (`max-age=0`).
+- Safari's engine, in a tab that had shown the app before (a reload, its address or a link to it again), asked twice per
+  icon (213), and for **all 107 again at every demo opened**: the app mounts a second launcher behind an open demo, and
+  WebKit then revalidates a remounted image. Ten demos opened on such a visit: 1,300 requests. In a new tab or a
+  reopened browser it asked for the 107 once, and for none at a demo.
+
+**The pack.** `tools/demos-web/launcher-pack.ts` (compose time, on the artifact's copy, as the patches and the lighter
+assets are) writes the pictures end to end into `assets/launcher-<content hash>.bin`, in the order the launcher needs
+them: the first page's icons, the wallpaper (a third of the bytes), the other icons. `tools/demos-web/launcher-pack.js`,
+inlined first in the app's head, reads it as it streams and gives each `<img>` a `blob:` URL the moment its bytes are in.
+The name is the content's, so it is served `immutable`, and a page can never read another build's pack.
+
+- **Only `<img>`, only the packed paths** (relative, or absolute within the app). Anything else takes the browser's own
+  way. An image whose bytes are not in yet makes no request, draws nothing and answers as a loading one (`src`,
+  `currentSrc`, `complete`, no `load`), so the app, its runtime and the bridge's `ready` need no change. It holds one
+  transparent pixel meanwhile: with no source at all, every browser outlines the image's box, and a slow line showed a
+  grid of empty boxes. (Firefox answers a `decode()`, and very rarely a `load`, for that pixel: the app decodes
+  these pictures ahead without waiting for the answer, and listens to none of their `load`s.)
+- **It is asked for when the app's own script is in**, not at once. The host shares a line equally between the files it
+  sends, whatever their priority (measured through a 1.6 Mbps pipe: a low-priority file held a high-priority one back as
+  much as a high one did), so a pack asked for first would delay the app itself (6.8 s to the launcher instead of 4.9 s
+  on that line). Now the app starts as before and the pack travels while its script runs. At a demo's own address it
+  waits for the first picture asked for, as the files did.
+- **The files stay deployed.** The pack missing, cut short, not pictures (a network's filter that answers with a page of
+  its own) or silent for 45 s with pictures waiting: each picture left loads from its own file, as before. (45 s: on a
+  host that heeds priorities, the app's 2 MB of GPU files silence it for 20 s at 800 kbps.) An `app-*.js` a browser kept
+  from an earlier build asks for the files too.
+- **What it costs**: one new or changed icon renames the pack, so a returning phone downloads all of it again, once
+  (774 KB), where it asked 107 times and downloaded the one.
+- **Loud.** The compose fails when the app no longer names the wallpaper, names fewer than 100 icons, or names one
+  that the build lacks or that is neither WebP nor PNG, instead of quietly going back to a request per picture. A change
+  to the Demos app alone is tried after its merge (site-demos-web.yml).
+- **The page's fallback timer is 60 s** after the frame's load (it was 800 ms). The frame's `load` used to wait for every
+  picture; it no longer does, and on a slow line 800 ms showed a phone with 29 of its 50 pictures. The phone shows when
+  the app says `ready`, which waits for every picture on screen; the timer is for an app that never says it, so it is as
+  long as the app itself tries, and longer than the pack's silence.
+
+The tab's icon and the manifests are kept for a day (`compose.ts`): Chrome asked for the tab's icon again at every in-app
+navigation, a demo's open and close included.
+
+Requests, counted by `tools/parity/requests.ts` (site-compose.yml runs it on every site PR: it fails over budget, if a
+picture is asked for by itself or is not its own file's, or if the pack is asked for before the app's script is in):
+
+| visit | before | after |
+|---|---|---|
+| `/demos` at 1440, cold | 162 | 56 |
+| the app on a phone, cold | 134 | 28 |
+| the app on a phone, again in the same tab: Chrome / Safari's engine | 120 / 216 | 12 / 3 |
+| a demo opened and closed on that visit: Chrome / Safari's engine | 2 / 108 | 0 / 1 |
+| the app on a phone, again in a new tab (counted by hand): Chrome / Safari's engine | 120 / 119 | 11 / 11 |
+
+Nothing to see changes once the pictures are in (the launcher's four pages, a demo's return to it, the framed phone: no
+different pixel in WebKit, and in Chrome none beyond the faint ones two loads of the same build differ by), and a slow
+line fills the screen sooner (perf.md).
+
+**Not done**: the runtime's own chunks (16 in the app, 22 on the site) are its lazily loaded parts, each imported by name,
+so merging them would change Exact's loader; the app's eight fonts stay files (`font-display: optional` needs them
+preloaded).

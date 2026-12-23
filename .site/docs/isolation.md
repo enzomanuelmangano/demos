@@ -157,6 +157,10 @@ sandboxed frame of `/demos/app/`, both ends small and guarded:
   and writes only the frame's own scrollers and posts nothing. A compose-time patch (`tools/demos-web/patches.ts`) lets
   the app's own pans (the pages, the pull to search, a card's close) hear the lift it dispatches when a drag leaves the
   phone's screen (the frame's pointer is not captured across it). Checked by `tools/parity/mouse-scroll.ts`.
+- **The launcher's pictures come from one file** (`.site/tools/demos-web/launcher-pack.{ts,js}`, D27): inlined before the
+  bridge, framed or not. It gives the app's `<img>`s of the packed paths a `blob:` URL (four methods and three properties of
+  `HTMLImageElement.prototype`, in that document only), reads nothing else and posts nothing; the app's sources and
+  its iOS build keep their files, and the script falls back to them. Checked by `tools/parity/requests.ts`.
 - **The site's end** (`web/sim-hint.js`, a head script): posts only `{ demos: 'page' }` to the frame's window, at
   every route change and change of the frame's or the tab's visibility (target `*`: a sandboxed frame's origin is
   opaque, so no other target can name it), and hears only the app's `input` (`e.source === frame.contentWindow`).

@@ -311,3 +311,27 @@ before the fixes below): LCP 604 / 372 (1440 cable), 900 / 672 (4g), transfer 92
   live by design. Its start also adds the runtime's activation to the page's TBT (55-75 ms on cable, live 0).
 - Two things had become the largest paint, after the text, and no longer are: `/demos`'s still behind the frame (844 ms
   at 4g; now a vector outline) and the video's box with its empty sides (784 ms; now the video's own shape).
+
+## 2026-12-23, the launcher's pictures in one request (D27): before (`3e28cbc`) against after
+
+Two composed trees behind a local HTTP/2 server with one shaped line that every response shares equally, as the host does
+(D27). Seconds from navigation, before / after.
+
+The app full screen on a phone (390 wide), medians of 5:
+
+| line, engine | launcher up | first icon | whole screen drawn |
+|---|---|---|---|
+| 1.6 Mbps, 150 ms: Chrome, CPU 4x slower | 4.9 / 4.9 | 5.3 / 5.0 | 9.3 / 8.3 |
+| 1.6 Mbps, 150 ms: WebKit | 4.5 / 4.6 | 5.0 / 4.6 | 9.1 / 7.4 |
+| 4 Mbps, 100 ms: Chrome, CPU 4x slower | 2.6 / 2.5 | 2.8 / 2.7 | 4.3 / 3.7 |
+| 4 Mbps, 100 ms: WebKit | 2.2 / 2.2 | 2.6 / 2.2 | 3.9 / 3.2 |
+| 9 Mbps, 60 ms: Chrome, CPU 4x slower | 1.5 / 1.5 | 1.7 / 1.6 | 2.4 / 1.6 |
+| 9 Mbps, 60 ms: WebKit | 1.2 / 1.2 | 1.3 / 1.2 | 1.8 / 1.6 |
+
+`/demos` at 1440 in Chrome, the phone shown (the app's `ready`), medians of 3: 12.6 / 11.6 at 1.6 Mbps, 3.7 / 3.5 at
+9 Mbps, 2.5 / 2.2 at 25 Mbps.
+
+- The icons of the launcher's other pages come last: all in at 9.3 / 10.6 s in Chrome at 1.6 Mbps, no later than before
+  from 9 Mbps up.
+- Asked for at once instead of after the app's script, the pack brought the launcher up at 6.8 s at 1.6 Mbps, and the
+  phone on `/demos` at 4.2 s at 9 Mbps: hence D27's order.
