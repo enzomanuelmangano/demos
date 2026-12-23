@@ -7,11 +7,12 @@
    the canvas asks. An ask given up (the host gives each try 5 s) ends alone and loses nothing: the file goes on, and the
    next try finds what came meanwhile.
    - A file stops when its demo is closed (the last ask given up before its 5 s; else 2 s after it), when its page is left,
-     or when the line drops. The next piece asked for starts it again where it stopped, as a range.
+     or when the line drops. The next piece asked for starts it again where it stopped, as a range; after a drop, the
+     pieces still waiting do, a second later.
    - The bytes are let go 30 s after the last ask: the canvas keeps the pictures it has whole (bytes.rs STORE). A demo closed
      on the way and opened after that asks for those it lacks: the range starts at the first of them.
-   - The file missing, something else in its place, silent for 20 s with pieces waiting, or ended without one piece more:
-     what it did not bring comes from the pieces' own files, which stay deployed. */
+   - The file missing, something else in its place, or ended without one piece more, twice; or silent for 20 s with pieces
+     waiting: what it did not bring comes from the pieces' own files, which stay deployed. */
 (function () {
   const PACKS = '__GPU_PACKS__'; // [[file, [[picture, bytes], …]], …]
   const PIECE = 65536, MARK = 'GPUPACK\n', TRY = 4500, SILENCE = 20000, IDLE = 2000, KEPT = 30000;
@@ -20,7 +21,7 @@
   for (const [file, pictures] of PACKS) {
     // bytes: the file's, here between `from` and `got`, or null. load: the download adding to them, { at: where it
     // started, heard, stop }, or null. waits: the asks not answered yet.
-    const pack = { file, size: MARK.length, bytes: null, from: 0, got: 0, load: null, waits: new Set(), timer: 0, failed: false };
+    const pack = { file, size: MARK.length, bytes: null, from: 0, got: 0, load: null, waits: new Set(), timer: 0, empty: 0, failed: false };
     packs.push(pack);
     for (const [picture, size] of pictures) {
       const address = `${base}assets/demos-gpu-images/chunks/${picture.split('/').map(encodeURIComponent).join('/')}`; // as the host writes it
@@ -96,9 +97,14 @@
     const load = pack.load = { at: pack.got, heard: performance.now(), stop: new AbortController() };
     read(pack, load).catch(() => {
       if (pack.load !== load) return; // stopped, by `stop` or `fail`
-      if (pack.got - load.at < PIECE) return fail(pack);
-      stop(pack); // the line dropped: at each start a piece more, so no more requests than the pieces and one
-      if (pack.waits.size) start(pack);
+      pack.empty = pack.got - load.at < PIECE ? pack.empty + 1 : 0; // tries in a row that brought no piece
+      stop(pack);
+      // Not at once: a browser stops the file as the reader leaves the page or loads it again, while the page is still
+      // there, and it asked for the file again, or for up to 98 pieces, on its way out. A second later that page is gone.
+      setTimeout(() => {
+        if (pack.load || !pack.waits.size) return; // asked for again meanwhile, or wanted by nobody
+        if (pack.empty < 2) start(pack); else fail(pack);
+      }, 1000);
     });
     watch(pack);
   };
