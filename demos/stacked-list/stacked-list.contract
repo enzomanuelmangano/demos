@@ -81,5 +81,5 @@ component StackedCards
             opacity=cardOpacity(visibleAmount(scroll, env.height, i))
       // The scroller: its content is as tall as the cards plus 120, and it is empty.
       scroll position="absolute" top=0 left=0 width="100%" height="100%" scroll=scrolled
-        testId="stacked-list-scroll"
+        -exact-safe-area-ignore="container" testId="stacked-list-scroll"
         view height=(50 * 110 + 70 + 80 * 1.5) margin-top=70

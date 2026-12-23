@@ -18,7 +18,7 @@ component AirbnbFlipInteraction
     column position="absolute" inset=0 background-color="#ffffff" testId="airbnb-flip"
       // Vertical scroll only; the card's canvas overhangs the window across.
       scroll flex=1 min-height=0 scrollbar-width="none" overflow-x="hidden" overflow-y="auto"
-        testId="airbnb-scroll"
+        -exact-safe-area-ignore="container" testId="airbnb-scroll"
         column position="relative" width="100%" overflow-x="clip"
           padding-top=(env.safeTop + demoButtonRow())
           padding-bottom=(40 + env.safeBottom)

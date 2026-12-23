@@ -141,8 +141,9 @@ jobs:
         run: bun tools/compose.ts
 
       # What a visit asks the host for, counted on the tree just composed (docs/decisions.md D27, D28): fails when the
-      # launcher's pictures or a GPU demo's are asked for one by one again, or a visit goes over its budget.
-      - name: Requests of a visit (/demos, and the app on a phone), in the runner's Chrome
+      # launcher's pictures or a GPU demo's are asked for one by one again, or a visit goes over its budget. Then the
+      # demos whose text the app's web module draws are opened: each in the app's own font, not the system's (D30).
+      - name: Requests of a visit (/demos, and the app on a phone) and the bundled fonts, in the runner's Chrome
         working-directory: .site
         env:
           CHROME: /usr/bin/google-chrome
@@ -150,3 +151,4 @@ jobs:
           bun tools/serve.ts --port 4310 &
           curl -s -o /dev/null --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:4310/robots.txt
           bun tools/parity/requests.ts http://127.0.0.1:4310 --list
+          bun tools/parity/bundled-fonts.ts http://127.0.0.1:4310

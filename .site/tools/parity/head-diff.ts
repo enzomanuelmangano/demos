@@ -32,6 +32,8 @@ mkdirSync(cacheDir, { recursive: true });
 /** Differences that are the framework's, not the page's, and are accepted (each with its reason). */
 const IGNORE: { test: (key: string) => boolean; why: string }[] = [
   { test: (k) => k.includes('name=next-size-adjust'), why: 'Next.js internal marker' },
+  { test: (k) => k.startsWith('meta|') && k.includes('|name=exact-state'), why: "Exact's own (cc6cd760): where its runtime keeps the page's saved values" },
+  { test: (k) => k.startsWith('meta|') && k.includes('|data-exact-theme=canvas|name=theme-color'), why: "Exact's own (cc6cd760): the page's background once more, after the page's three theme-color tags, which a browser reads first" },
 ];
 const ignored = (key: string) => IGNORE.find((i) => i.test(key));
 

@@ -12,12 +12,13 @@
    picture more and not for the line, or the line carries all but this file) every picture still waiting, and any asked
    for later, loads from its own file, which stays deployed. */
 (function () {
-  const PACK = '__LAUNCHER_PACK__'; // { file, app: the app's own script, index: [[path, bytes], …] }
+  const PACK = '__LAUNCHER_PACK__'; // { file, app: the app's own script, index: [[path, bytes, hash], …] }
   const TYPES = { RIFF: 'image/webp', '\x89PNG': 'image/png' }, SILENCE = 25000; // by a picture's first bytes
   // One transparent pixel, what a waiting <img> holds: with no source at all, every browser outlines its box.
   const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-  const base = new URL('.', document.baseURI), packed = new Set(PACK.index.map(([path]) => path));
-  const urls = new Map(), waiting = new Map(); // path → blob: URL; <img> → { path, over, end }: what it waits for
+  const base = new URL('.', document.baseURI), packed = new Map(); // either name of a picture's file → the one with its hash
+  for (const [path, , hash] of PACK.index) { const named = path.replace(/\.\w+$/, `-${hash}$&`); packed.set(path, named).set(named, named); }
+  const urls = new Map(), waiting = new Map(); // path → blob: URL; <img> → { path, value, over, end }: what it waits for
   let started = false, failed = false, line = null, timer = 0, wake = () => {}; // line: stops the try under way; wake: ends the pause before the next
 
   const image = HTMLImageElement.prototype, { cloneNode } = Node.prototype;
@@ -26,7 +27,7 @@
   // The packed path a source names: relative to the app, or absolute (modules/web/index.js resolves its own).
   const pathOf = (value) => {
     const at = value.indexOf('assets/'), before = value.slice(0, at), path = value.slice(at);
-    return at >= 0 && packed.has(path) && ['', './', base.pathname, base.href].includes(before) ? path : null;
+    return at >= 0 && packed.has(path) && ['', './', base.pathname, base.href].includes(before) ? packed.get(path) : null;
   };
   const stop = (el) => { waiting.get(el)?.end(); waiting.delete(el); };
   // The blank has loaded, the picture has not: nobody hears that `load` (Firefox may send it with the picture on its way).
@@ -35,8 +36,8 @@
     const path = pathOf(value), url = urls.get(path);
     stop(el);
     if (url) { if (getAttribute.call(el, 'src') !== url) setAttribute.call(el, 'src', url); return; }
-    if (path === null || failed) return setAttribute.call(el, 'src', value);
-    const wait = { path };
+    if (path === null || failed) return setAttribute.call(el, 'src', path === null ? value : base.href + path); // one name, so one request
+    const wait = { path, value };
     wait.over = new Promise((end) => { wait.end = end; });
     waiting.set(el, wait);
     el.addEventListener('load', quiet, true);
@@ -47,14 +48,14 @@
   const method = (name, value) => Object.defineProperty(image, name, { value, configurable: true, writable: true });
   method('setAttribute', function (name, value) { return name === 'src' ? write(this, String(value)) : setAttribute.call(this, name, value); });
   method('removeAttribute', function (name) { if (name === 'src') stop(this); return removeAttribute.call(this, name); });
-  method('cloneNode', function (deep) { const copy = cloneNode.call(this, deep), wait = waiting.get(this); if (wait) write(copy, wait.path); return copy; });
+  method('cloneNode', function (deep) { const copy = cloneNode.call(this, deep), wait = waiting.get(this); if (wait) write(copy, wait.value); return copy; });
   // The launcher decodes its icons ahead as it mounts them, and waits for no answer: a waiting one once its bytes are in.
   method('decode', function () { const wait = waiting.get(this); return wait ? wait.over.then(() => this.decode()) : decode.value.call(this); });
   Object.defineProperty(image, 'complete', { ...complete, get() { return !waiting.has(this) && complete.get.call(this); } });
   Object.defineProperty(image, 'currentSrc', { ...currentSrc, get() { return waiting.has(this) ? '' : currentSrc.get.call(this); } });
   Object.defineProperty(image, 'src', {
     ...src,
-    get() { const wait = waiting.get(this); return wait ? base.href + wait.path : src.get.call(this); },
+    get() { const wait = waiting.get(this); return wait ? new URL(wait.value, base).href : src.get.call(this); },
     set(value) { write(this, String(value)); },
   });
 
@@ -71,7 +72,7 @@
     // A network's filter may answer with a page of its own, and a 200.
     if (!type) throw new Error(`launcher pack: no picture where ${path} should be`);
     urls.set(path, URL.createObjectURL(new Blob([bytes], { type })));
-    for (const [el, wait] of [...waiting]) if (wait.path === path) write(el, path);
+    for (const [el, wait] of [...waiting]) if (wait.path === path) write(el, wait.value);
   };
   const load = async () => {
     if (started) return;
@@ -93,7 +94,7 @@
         if (done) throw new Error(`launcher pack: ended at ${got} of ${bytes.length} bytes`);
         bytes.set(value, got);
         got += value.length;
-        for (let end; next < PACK.index.length && got >= (end = from + PACK.index[next][1]); next++, from = end) arrived(PACK.index[next][0], bytes.subarray(from, end));
+        for (let end; next < PACK.index.length && got >= (end = from + PACK.index[next][1]); next++, from = end) arrived(packed.get(PACK.index[next][0]), bytes.subarray(from, end));
         watch();
       }
     };
@@ -101,7 +102,7 @@
     const alone = () => {
       line = new AbortController();
       watch();
-      return fetch(base.href + PACK.index[next][0], { signal: line.signal }).then(({ ok }) => ok, () => false);
+      return fetch(base.href + packed.get(PACK.index[next][0]), { signal: line.signal }).then(({ ok }) => ok, () => false);
     };
     for (let pause = 1000; next < PACK.index.length;) {
       const had = next;
@@ -119,7 +120,7 @@
     }
     clearTimeout(timer);
     failed = next < PACK.index.length;
-    if (failed) for (const [el, { path }] of [...waiting]) write(el, path);
+    if (failed) for (const [el, { value }] of [...waiting]) write(el, value);
   };
   for (const back of ['pageshow', 'online']) addEventListener(back, () => wake());
   // Where the launcher is the page, as soon as the app's own script is in: the host shares the line equally between

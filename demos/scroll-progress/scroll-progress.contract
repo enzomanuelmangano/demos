@@ -88,7 +88,7 @@ component ScrollProgress
   view
     column position="absolute" inset=0 background-color="#111111" testId="scroll-progress"
       column position="absolute" top=0 left=0 width="100%" height="100%" overflow-y="auto"
-        scroll=scrolled scrollend=ended testId="scroll-progress-scroll"
+        -exact-safe-area-ignore="container" scroll=scrolled scrollend=ended testId="scroll-progress-scroll"
         view id="scroll-progress-top" height=0
         column padding-bottom=env.safeBottom
           column padding-top=(env.safeTop + demoButtonRow()) padding-bottom=100 padding-left=32

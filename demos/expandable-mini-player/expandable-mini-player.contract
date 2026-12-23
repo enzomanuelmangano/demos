@@ -276,7 +276,7 @@ component ExpandableMiniPlayer
         overflow="hidden" background-color="#000000" animation="mpPage 1s linear both"
         animation-timeline="--mp" animation-range=range testId="mp-page"
         scroll position="absolute" left=0 top=0 width=W height=H overflow-y="auto"
-          overflow-x="hidden" scrollbar-width="none"
+          overflow-x="hidden" scrollbar-width="none" -exact-safe-area-ignore="container"
           column padding-top=(env.safeTop + 56) padding-left=20 padding-right=20
             padding-bottom=(H - T + 16)
             text "Listen Now" font-size=34 line-height="41px" font-weight=700 color=mpLabel()

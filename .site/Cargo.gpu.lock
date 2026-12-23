@@ -275,6 +275,7 @@ name = "exact-plan"
 version = "0.1.0"
 dependencies = [
  "arcstr",
+ "exact-color",
  "exact-num",
  "serde",
  "serde_json",

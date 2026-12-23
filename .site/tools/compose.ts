@@ -137,12 +137,17 @@ const articles = `window.__reactiiveArticles=${JSON.stringify(DEMO_POSTS.map((d)
 // First of all, the script that serves the launcher's pictures from their pack: it starts the download, and is there
 // before anything makes an <img>. Then the GPU demos' one, there before the app's own head script wraps `fetch` too.
 const bridgeScript = `<script>${launcher.script}</script><script>${gpu.script}</script><script>${articles}${bridge}</script><script>${keyboard}</script><script>${mouseScroll}</script>`;
+const KEYBOARD_POLICY = ', interactive-widget=overlays-content';
 for (const page of ['index.html', 'shell.html']) {
   const p = join(staticDir, MOUNT.slice(1), page);
   const html = readFileSync(p, 'utf8');
   if (!html.includes('<title>Demos</title>')) throw new Error(`compose: demos ${page} has no <title>Demos</title>`);
+  // The app's keyboard policy is the iPhone's (app.contract: the keys cover the page). In a browser the default stays, as
+  // it was before an Exact that writes it (cc6cd760): the page keeps its height, and the demos that lift for the keys
+  // read how much they cover from the visual viewport.
+  if (html.split(KEYBOARD_POLICY).length !== 2) throw new Error(`compose: demos ${page} does not name ${KEYBOARD_POLICY} once`);
   // The site's icon, not Exact's placeholder (a reader who opens /demos/app/ itself sees the tab's icon).
-  writeFileSync(p, html.replace('<title>Demos</title>', () => head + bridgeScript).replace(EXACT_PLACEHOLDER_ICON, () => renderTags(ICON_TAGS)));
+  writeFileSync(p, html.replace(KEYBOARD_POLICY, '').replace('<title>Demos</title>', () => head + bridgeScript).replace(EXACT_PLACEHOLDER_ICON, () => renderTags(ICON_TAGS)));
 }
 // Sentry (not Amplitude) in the framed Demos app too (tools/observability.ts, when the build has the DSN): its pages are another
 // document, so the site's own script never sees what fails in there (the demos' GPU and wasm above all).
@@ -187,8 +192,9 @@ function alternations(head: string, items: string[], tail: string, max = 3800) {
   if (cur.length) out.push(src(cur));
   return out;
 }
-// Content-named files may be cached for good (routes.json `files`).
-for (const [base, r] of [['/', siteRoutes], [BASE, demosRoutes]] as const) {
+// Content-named files may be cached for good (routes.json `files`; the demos' names are the converted ones,
+// tools/demos-web/optimize.ts).
+for (const [base, r] of [['/', siteRoutes], [BASE, readJson(join(staticDir, MOUNT.slice(1), 'routes.json'))]] as const) {
   // A patched file's content no longer matches the hash in its name (tools/demos-web/patches.ts): it is revalidated
   // like any unnamed file, never cached for good, so a fix to the patch reaches every reader.
   const names = Object.values(r.files as Record<string, string>).filter((n) => n !== 'app.plan' && !(base === BASE && patched.some((p) => p.file === n)));

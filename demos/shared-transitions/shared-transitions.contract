@@ -52,7 +52,7 @@ component SharedTransitions
       column position="absolute" inset=0 background-color=themeBackground()
         scroll position="absolute" left=0 top=(env.safeTop + barHeight()) width=env.width
           height=(env.height - env.safeTop - barHeight())
-          overflow-y="scroll" testId="home-list"
+          overflow-y="scroll" -exact-safe-area-ignore="container" testId="home-list"
           // Item i goes in column i % 2.
           row align-items="flex-start" padding-bottom=100
             for col in [0, 1] key=col
