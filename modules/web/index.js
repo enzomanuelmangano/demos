@@ -16,16 +16,18 @@ export const roster = Object.fromEntries(tags.map((t) => [t, { snapshot: false }
 const DOM = typeof document !== 'undefined';
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
 // The CSS family of a bundled font (assets/fonts/<name>.ttf|otf): the host declares each face as
-// `ExactPlanStack<i>` with the file as its src, so a PostScript name finds it by the file's name.
+// `ExactPlanStack<i>` with the file as its src, so a PostScript name finds it by the file's name. The build writes
+// that name with the first eight characters of the content's hash before the extension (FiraCode-Regular-c9LKRjqJ.ttf).
 const faces = new Map();
 const bundledFace = (name) => {
   if (faces.has(name)) return faces.get(name);
+  const file = new RegExp(`fonts/${name.replace(/[^\w-]/g, '\\$&')}(-[\\w-]{8})?\\.\\w+`);
   let found = null;
   for (const sheet of document.styleSheets) {
     let rules;
     try { rules = sheet.cssRules; } catch { continue; }
     for (const r of rules) {
-      if (r instanceof CSSFontFaceRule && r.style.getPropertyValue('src').includes(`fonts/${name}.`)) {
+      if (r instanceof CSSFontFaceRule && file.test(r.style.getPropertyValue('src'))) {
         found = r.style.getPropertyValue('font-family').replace(/["']/g, '');
         break;
       }

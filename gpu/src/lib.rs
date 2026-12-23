@@ -18,8 +18,8 @@ mod bench;
 /// The images the surfaces draw: embedded on native, fetched per demo on the web.
 pub mod bytes;
 pub mod gfx;
-pub mod haptic;
 pub mod gooey;
+pub mod haptic;
 pub mod qr;
 pub mod ui_scroll;
 
@@ -40,9 +40,9 @@ pub mod blurred_scroll;
 pub mod bottom_bar_skia;
 pub mod calendar_days;
 pub mod card_shader_reflections;
-pub mod circular_carousel;
 pub mod cherry_blossom_qrcode;
 pub mod chessboard;
+pub mod circular_carousel;
 pub mod clock_time_picker;
 pub mod color_carousel;
 pub mod coverflow_carousel;
@@ -152,7 +152,7 @@ pub static REGISTRY: Registry = Registry {
         ("duration_slider", 0, duration_slider::surface),
         ("empty_qr_code", 0, empty_qr_code::surface),
         ("exclusion_tabs", 0, exclusion_tabs::surface),
-        ("family_number", 1, family_number::surface),
+        ("family_number", 2, family_number::surface),
         ("fibonacci_shader", 2, fibonacci_shader::surface),
         ("fibonacci_shader_grid", 0, fibonacci_shader_grid::surface),
         ("floating_bottom_bar", 0, floating_bottom_bar::surface),
@@ -162,10 +162,10 @@ pub static REGISTRY: Registry = Registry {
         ("fourier_visualizer", 0, fourier_visualizer::surface),
         ("fractal_glass", 1, fractal_glass::surface),
         ("geometry_button", 0, geometry_button::surface),
-        ("github_contributions", 0, github_contributions::surface),
+        ("github_contributions", 3, github_contributions::surface),
         ("github_onboarding", 0, github_onboarding::surface),
         ("github_terrain", 1, github_terrain::surface),
-        ("gl_transitions", 4, gl_transitions::surface),
+        ("gl_transitions", 8, gl_transitions::surface),
         ("grid_visualizer", 1, grid_visualizer::surface),
         ("imessage_stack", 0, imessage_stack::surface),
         ("infinite_carousel", 0, infinite_carousel::surface),
@@ -181,7 +181,7 @@ pub static REGISTRY: Registry = Registry {
         ("mobile_input", 2, mobile_input::surface),
         ("motion_blur", 5, motion_blur::surface),
         ("notion_qrcode", 0, notion_qrcode::surface),
-        ("origami_crane", 1, origami_crane::surface),
+        ("origami_crane", 6, origami_crane::surface),
         ("paper_folding", 0, paper_folding::surface),
         ("pomodoro_timer", 1, pomodoro_timer::surface),
         ("prequel_slider", 2, prequel_slider::surface),
@@ -192,14 +192,14 @@ pub static REGISTRY: Registry = Registry {
         ("scrollable_bottom_sheet", 0, scrollable_bottom_sheet::surface),
         ("scrollable_shapes", 0, scrollable_shapes::surface),
         ("sculptures_in_words", 1, sculptures_in_words::surface),
-        ("selectable_grid_list", 1, selectable_grid_list::surface),
+        ("selectable_grid_list", 2, selectable_grid_list::surface),
         ("skia_color_picker", 0, skia_color_picker::surface),
         ("slide_to_reveal", 0, slide_to_reveal::surface),
         ("snake", 3, snake::surface),
         ("sphere_waves", 0, sphere_waves::surface),
         ("spiral", 0, spiral::surface),
         ("stacked_carousel", 0, stacked_carousel::surface),
-        ("staggered_card_number", 0, staggered_card_number::surface),
+        ("staggered_card_number", 3, staggered_card_number::surface),
         ("steddy_graph_interaction", 1, steddy_graph_interaction::surface),
         ("steddy_highlight", 1, steddy_graph_interaction::highlight),
         ("story_list", 0, story_list::surface),
@@ -211,7 +211,7 @@ pub static REGISTRY: Registry = Registry {
         ("theme_canvas_animation", 0, theme_canvas_animation::surface),
         ("threads_holo_ticket", 0, threads_holo_ticket::surface),
         ("time_machine", 1, time_machine::surface),
-        ("timer", 2, timer::surface),
+        ("timer", 3, timer::surface),
         ("twodos_slide", 0, twodos_slide::surface),
         ("verification_code_face", 6, verification_code_face::surface),
         ("warm", 1, warm::surface),

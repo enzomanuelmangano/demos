@@ -10,3 +10,5 @@ fn main() {
         std::process::exit(1);
     });
 }
+
+extern crate exact_update_trust_gate as _;

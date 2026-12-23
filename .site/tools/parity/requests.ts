@@ -285,7 +285,7 @@ async function run(engine: Engine) {
   const browser = engine.name === 'chrome' ? await chrome(true) : engine, real = await browser.tab(390), gallery = all.find((f) => f.includes('art-gallery'))!;
   seen = [];
   await real.goto('/demos/app/demo/art-gallery');
-  for (let i = 0; i < 300 && !seen.some((p) => GPU_PACK.test(p) || GPU_PIECE.test(p)); i++) await Bun.sleep(100);
+  for (let i = 0; i < (browser === engine ? 300 : 900) && !seen.some((p) => GPU_PACK.test(p) || GPU_PIECE.test(p)); i++) await Bun.sleep(100); // a software GPU on a busy machine
   // The host hides a canvas until its surface has presented a frame, which this one does once every picture is in (one it
   // has not sized yet, 300 wide, is not hidden), and again when the GPU is lost: shown, and still a second later.
   const shown = `[...document.querySelectorAll('canvas')].some((c) => c.width >= innerWidth && c.style.visibility !== 'hidden')`;

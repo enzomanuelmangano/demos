@@ -1,0 +1,22 @@
+diff --git a/host/apple/Sources/ExactKit/IOS/PointerIOS.swift b/host/apple/Sources/ExactKit/IOS/PointerIOS.swift
+index 5dc17a27db..ddd51536a1 100644
+--- a/host/apple/Sources/ExactKit/IOS/PointerIOS.swift
++++ b/host/apple/Sources/ExactKit/IOS/PointerIOS.swift
+@@ -265,7 +265,8 @@ final class PointerRecognizer: UIGestureRecognizer {
+                     }
+                     continue
+                 }
+-                ignore(t, for: event)
++                // Not ignored, here or below: `lift` must hear its end to fail this recognizer. Left possible, it
++                // keeps UIKit from resetting the touch's other recognizers once one of them has recognized it.
+                 continue
+             }
+             if targetAllowed, let targetNode = resolved, relay == nil, nearer(source, to: targetNode) {
+@@ -282,7 +283,6 @@ final class PointerRecognizer: UIGestureRecognizer {
+                    hit.live(in: presenter) == nil {
+                     presenter.cancelledPressTouches.add(t)
+                 }
+-                ignore(t, for: event)
+                 continue
+             }
+             let presenter = targetNode.presenter

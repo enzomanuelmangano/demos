@@ -671,7 +671,7 @@ for (const slug of readdirSync(join(SRC, 'docs')).sort()) {
   writeFileSync(join(OUT, 'docs', `${slug}.ts`), `export default ${JSON.stringify({ slug, title: DOC_TITLES[slug] ?? slug, description: '', image: '', date: '', tags: [], blocks })};\n`);
   docs.push(slug);
 }
-// The demo posts: `demo-<slug>`, so their chunks never share an article's name (web/preloads.js holds `demo-*`).
+// The demo posts: `demo-<slug>`, so their chunks never share an article's name (tools/preloads.ts finds each by it).
 const posts = loadDemoPosts();
 for (const post of posts) {
   const blocks = await convert({ kind: 'demos', slug: post.slug, file: join(SRC, 'demos', post.slug, 'index.mdx') }, post);

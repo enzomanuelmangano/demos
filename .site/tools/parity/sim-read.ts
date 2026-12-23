@@ -184,8 +184,8 @@ for (const how of ['icon', 'search'] as const) {
   await page.eval(`(async () => { for (let i = 0; i < 40 && !document.querySelector('iframe[title="Demos"]'); i++) await new Promise((r) => setTimeout(r, 100)); document.querySelector('[data-motion~=sim-route] iframe')?.scrollIntoView({ block: 'end' }); })()`);
   await live(page); await ready(); await Bun.sleep(800);
   if (how === 'search') await search();
-  const slug = how === 'icon' ? A.app : await (await app()).eval<string>(`document.querySelector('[data-testid=search]').shadowRoot.querySelector('.row').dataset.slug`);
-  const want = DEMO_POSTS.find((d) => d.app === slug)!;
+  const rows = how === 'icon' ? [A.app] : await (await app()).eval<string[]>(`[...document.querySelector('[data-testid=search]').shadowRoot.querySelectorAll('.row')].map((r) => r.dataset.slug)`);
+  const want = DEMO_POSTS.find((d) => d.app === rows.find((r) => DEMO_POSTS.some((p) => p.app === r)))!, slug = want.app; // the first with an article
   await touch(page, (await point(page, how === 'icon' ? icon(slug) : row(slug)))!, 900);
   await Bun.sleep(600);
   const said = (await items()).includes('Read article');

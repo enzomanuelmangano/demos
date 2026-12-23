@@ -20,3 +20,6 @@ exact-js-bake = { path = "../.exact/checkout/js/bake" }
 
 [dependencies.ibex2-sqlite]
 path = "../.exact/checkout/vendor/ibex/crates/ibex2-sqlite"
+
+[build-dependencies.exact-update-trust-gate]
+path = "../.exact/checkout/tools/update-trust-gate"

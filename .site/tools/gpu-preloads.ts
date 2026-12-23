@@ -19,7 +19,8 @@ for (const f of ['gpu-glue.js', 'gpu.js', 'gpu_bg.wasm']) if (!existsSync(join(d
 const glue = readFileSync(join(dist, 'gpu-glue.js'), 'utf8');
 // What host/web/gpu-glue.js builds, minified: `./${stem}.js`, `./${stem}_bg.wasm`, `./shaders/${name}.wgsl`.
 for (const want of ['.js`', '_bg.wasm`', './shaders/${']) if (!glue.includes(want)) throw new Error(`gpu-preloads: gpu-glue.js no longer builds a URL with ${want}: Exact's GPU load changed`);
-if (readFileSync(join(dist, JSON.parse(readFileSync(join(dist, 'routes.json'), 'utf8')).files['app.js']), 'utf8').indexOf('gpu-glue.js') < 0) throw new Error('gpu-preloads: the entry no longer imports gpu-glue.js');
+const scripts = (Object.values(JSON.parse(readFileSync(join(dist, 'routes.json'), 'utf8')).files) as string[]).filter((f) => f.endsWith('.js'));
+if (!scripts.some((f) => readFileSync(join(dist, f), 'utf8').includes('gpu-glue.js'))) throw new Error("gpu-preloads: none of Exact's scripts imports gpu-glue.js any more");
 const shaders = readdirSync(join(dist, 'shaders')).filter((f) => f.endsWith('.wgsl')).sort();
 if (!shaders.length) throw new Error('gpu-preloads: no shaders');
 const links: [string, string][] = [['/gpu-glue.js', ''], ['/gpu.js', ''], ['/gpu_bg.wasm', 'fetch'], ...shaders.map((f): [string, string] => [`/shaders/${f}`, 'fetch'])];

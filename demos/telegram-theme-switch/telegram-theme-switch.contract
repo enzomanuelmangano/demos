@@ -146,7 +146,7 @@ component TtsScreen
     view position="absolute" left=0 top=0 width=W height=env.height background-color=ttsBg(dark)
       pointer-events=(live ? "auto" : "none") overflow="hidden"
       scroll position="absolute" left=0 top=0 width=W height=env.height overflow-y="auto"
-        overflow-x="hidden" scrollbar-width="none"
+        overflow-x="hidden" scrollbar-width="none" -exact-safe-area-ignore="container"
         column padding-top=(env.safeTop + 52) padding-bottom=(ttsInset() + ttsBtn() + 24)
           text "Chats" margin-left=16 font-size=34 line-height="41px" font-weight=700
             color=ttsText(dark)

@@ -168,6 +168,8 @@ component Atlas
   props
     demos: Demo[]
     env: DemoEnv
+    // How much of the page the software keyboard covers: the atlas ends above it.
+    keys: number
     // False while a demo is open over the atlas: every tile unmounts, so no surface runs twice.
     active: bool
     // The route's key: the atlas's root column is the route, so its header is the window's bar.
@@ -322,7 +324,7 @@ component Atlas
     words = ""
 
   view
-    column navigationKey=routeKey -exact-safe-area="top" position="absolute" inset=0 color-scheme="light" background-color="-exact-background" color="-exact-label"
+    column navigationKey=routeKey -exact-safe-area-ignore="container top" position="absolute" top=0 left=0 right=0 bottom=keys color-scheme="light" background-color="-exact-background" color="-exact-label"
       font-family="system-ui" testId="atlas"
       // The window's title bar and toolbar on the Mac (the route's first child, so they are AppKit's own items):
       // title, subtitle, sort and live menus, status segments, pause, feedback, search.

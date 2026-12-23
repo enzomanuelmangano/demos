@@ -274,8 +274,8 @@ One commit per haptic event, never per frame.
   (dot-sheet's Start and Back did nothing). Give the controls under it a higher `z-index`
   where the drawing never covers them.
 - iOS host: the keyboard's default policy (`resizes-content`) shrinks the screen above the keys;
-  RN moves nothing unless the demo has a KeyboardAvoidingView. app.contract's
-  `overlaysKeyboard(slug)` sets the root's `interactive-widget="overlays-content"` per demo.
+  RN moves nothing unless the demo has a KeyboardAvoidingView. app.contract's root says
+  `interactive-widget="overlays-content"` for every demo (a literal: the web's build refuses a computed one).
 - `-exact-spring` on translate/scale/rotate/opacity carries the running velocity into a retarget
   unconditionally (motion/src/engine.rs); Reanimated's withSpring zeroes it when it points away
   from the new target (spring.ts onStart). A reversal mid-flight (steddy's highlight, any toggle
@@ -500,8 +500,15 @@ One commit per haptic event, never per frame.
   follow the same snapped origin (shared-transitions' title: 0.45 px moved nothing, 0.5 px moved
   both lines). One line stays 1 px off: host limit.
 - exact2 730abad1 clears each route of the safe area itself: the routes in app.contract take
-  `-exact-safe-area="none"`, and DemoScreen reads the insets from `demo-safe`, a box at
-  `env(safe-area-inset-*)`, not from the route's frame (now the full screen).
+  `-exact-safe-area-ignore="container"` (`-exact-safe-area="none"` before cc6cd760), and DemoScreen
+  reads the insets from `demo-safe`, a box at `env(safe-area-inset-*)`, not from the route's frame
+  (now the full screen).
+- exact2 cc6cd760 also insets a Contract `scroll` by the status bar and the home indicator where it
+  reaches them, whatever its route ignores, and stretches one that ends at the safe area's edge to the
+  screen's. A demo pads its own (`env.safeTop`, `env.safeBottom`), so a scroller that covers the screen
+  takes `-exact-safe-area-ignore="container"` as well (without it the content starts 62 pt low and
+  scrolls 34 pt too far), and one that ends at the safe area takes `-exact-safe-area-reach="none"`
+  (animated-indicator-list). The web shows nothing of this: look on iOS, at rest and at the list's end.
 - `pgrep -f "exact.mjs ios"` also matches a shell whose own command line contains that text (a
   wait loop): check the build lock with a bare `pgrep` call, never from inside a loop that greps it.
 - argent on one simulator with both apps: after switching apps by deep link, touches can stop

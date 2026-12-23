@@ -195,7 +195,7 @@ component AddToCart
     column position="absolute" inset=0 background-color="#ffffff" id="atc-root" testId="add-to-cart"
       overflow="hidden"
       scroll position="absolute" left=0 top=0 width=env.width height=env.height overflow-y="scroll"
-        testId="add-to-cart-list"
+        -exact-safe-area-ignore="container" testId="add-to-cart-list"
         column width=env.width box-sizing="border-box"
           padding-top=(env.safeTop + demoButtonRow()) padding-bottom=(env.safeBottom + 24)
           padding-left=listSide() padding-right=listSide() gap=listGap()

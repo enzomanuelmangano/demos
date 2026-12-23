@@ -11,8 +11,13 @@
 //   smaller one loses its grain).
 // - The demos' fonts (assets/fonts/*.ttf|otf, ~1 MB raw, all preloaded: Exact's `font-display: optional` needs them
 //   there at once): WOFF2 (wawoff2, the same glyphs), references and the preloads' `type` rewritten.
+// The build has each of these files twice, under its own name and under its content's (`<name>-<hash>.png`, routes.json
+// `files`: what the page asks for): converted once, both renamed. The hash stays the original's, whose picture and
+// glyphs these are, so such a name may still be cached for good. That holds while the settings below stay: other settings
+// need a name of their own (a version in it), or a reader keeps the old file.
 // Returns the files whose content changed under a content-hashed name (compose revalidates those, never `immutable`).
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import sharp from 'sharp';
 // @ts-expect-error: no types
@@ -36,21 +41,34 @@ async function psnr(original: string, encoded: Buffer) {
 export async function optimizeDemos(dir: string) {
   const changed: { file: string; why: string }[] = [];
   let before = 0, after = 0;
+  // One conversion for each distinct content: its bytes, or null where they are no smaller.
+  const done = new Map<string, Buffer | null>();
+  const once = async (src: Buffer, convert: () => Promise<Uint8Array>) => {
+    const key = createHash('sha256').update(src).digest('hex');
+    if (!done.has(key)) {
+      // A copy: wawoff2 answers with a view of its own memory, which its next conversion writes over.
+      const out = Buffer.from(await convert()), smaller = out.length < src.length;
+      done.set(key, smaller ? out : null);
+      before += src.length;
+      after += smaller ? out.length : src.length;
+    }
+    return done.get(key) ?? null;
+  };
   // Icons.
   const icons = join(dir, ICONS);
   const webp = new Set<string>();
   if (existsSync(icons)) {
     for (const name of readdirSync(icons).filter((n) => n.endsWith('.png'))) {
-      const png = join(icons, name), out = png.replace(/\.png$/, '.webp');
-      let buf = await sharp(png).webp({ quality: 90, effort: 6, smartSubsample: true, alphaQuality: 90 }).toBuffer();
-      if ((await psnr(png, buf)) < 32) buf = await sharp(png).webp({ lossless: true, effort: 6 }).toBuffer();
-      const size = statSync(png).size;
-      before += size;
-      if (buf.length < size) { writeFileSync(out, buf); webp.add(name.replace(/\.png$/, '')); after += buf.length; } else after += size;
+      const png = join(icons, name);
+      const out = await once(readFileSync(png), async () => {
+        const buf = await sharp(png).webp({ quality: 90, effort: 6, smartSubsample: true, alphaQuality: 90 }).toBuffer();
+        return (await psnr(png, buf)) < 32 ? sharp(png).webp({ lossless: true, effort: 6 }).toBuffer() : buf;
+      });
+      if (out) { writeFileSync(png.replace(/\.png$/, '.webp'), out); webp.add(name.replace(/\.png$/, '')); }
     }
   }
   if (webp.size) {
-    const ref = /assets\/app-icons\/([a-z0-9-]+)\.png/g;
+    const ref = /assets\/app-icons\/([A-Za-z0-9_-]+)\.png/g;
     let refs = 0;
     for (const f of walk(dir).filter((f) => TEXT.test(f))) {
       const text = readFileSync(f, 'utf8');
@@ -65,9 +83,8 @@ export async function optimizeDemos(dir: string) {
   const converted = new Set<string>();
   if (existsSync(fonts)) {
     for (const name of readdirSync(fonts).filter((n) => /\.(?:ttf|otf)$/.test(n))) {
-      const src = readFileSync(join(fonts, name)), out: Uint8Array = await woff2(src);
-      before += src.length;
-      if (out.length < src.length) { writeFileSync(join(fonts, name.replace(/\.(?:ttf|otf)$/, '.woff2')), out); converted.add(name); after += out.length; } else after += src.length;
+      const src = readFileSync(join(fonts, name)), out = await once(src, () => woff2(src));
+      if (out) { writeFileSync(join(fonts, name.replace(/\.(?:ttf|otf)$/, '.woff2')), out); converted.add(name); }
     }
   }
   if (converted.size) {
@@ -83,6 +100,6 @@ export async function optimizeDemos(dir: string) {
     }
     if (!refs) throw new Error('demos optimize: no text file names the converted fonts');
   }
-  console.log(`compose: demos assets ${Math.round(before / 1024)} KB -> ${Math.round(after / 1024)} KB (${webp.size} icons as WebP, ${converted.size} fonts as WOFF2)`);
+  console.log(`compose: demos assets ${Math.round(before / 1024)} KB -> ${Math.round(after / 1024)} KB (${webp.size} icon files as WebP, ${converted.size} font files as WOFF2)`);
   return changed;
 }

@@ -16,8 +16,9 @@ component DemoScreen
     web: bool
     insetTop: number
     insetBottom: number
-  // Demos pad their own top: the route keeps the whole screen (`-exact-safe-area="none"`) and
-  // `demo-safe`, a box at the safe-area insets, gives the demo its safeTop and safeBottom.
+  // Demos pad their own top: the route keeps the whole screen (`-exact-safe-area-ignore="container"`, which a
+  // demo's full-screen scroller says too, or the host insets it once more) and `demo-safe`, a box at the
+  // safe-area insets, gives the demo its safeTop and safeBottom.
   state top = 0
   state bottom = 0
   state inspiring = false

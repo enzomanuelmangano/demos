@@ -1,3 +1,74 @@
+# Upgrade to Exact cc6cd760 (2026-12-23), from 1fe690b4
+
+2,905 upstream commits. cc6cd760 (2026-12-22, "Send a byte range from an app file with exactBodyFrom") is the tip of
+`exact2-release`, 109 commits past the tag `exact2-final`: the last Exact 2 there is. Upstream's `main` is Exact 3,
+another framework, and moving to it is a decision of its own. `exact.mjs` and `.site/exact.mjs` name the new checkout
+(`~/.exact/exact2/cc6cd760...`, a worktree of the same object store). Rust goes to 1.100.1 with `llvm-tools`
+(`rust-toolchain.toml`), `.cargo/config.toml` lets the web's nightly read `[lints.cargo]`, `apple/` builds with
+upstream's `exact-update-trust-gate`; `update` and `lock` did the rest. The site's side of it is
+`.site/docs/decisions.md` D30.
+
+## What changed for us
+
+- **Safe areas on iOS**: `-exact-safe-area` is gone, `-exact-safe-area-ignore` takes its place (the full-screen routes
+  say `container`, the atlas `container top`). New as well: a Contract `scroll` that reaches the status bar or the home
+  indicator is inset by them whatever its route ignores, and one that ends exactly at the safe area's edge is stretched
+  to the screen's. Seven demos pad their own content, so their list began 62 pt too low and scrolled 34 pt too far:
+  their scrollers say `-exact-safe-area-ignore="container"` too (add-to-cart, airbnb-flip-interaction,
+  expandable-mini-player, scroll-progress, shared-transitions, stacked-list, telegram-theme-switch), and
+  animated-indicator-list, whose list ends at the safe area, `-exact-safe-area-reach="none"`. The web writes no CSS for
+  either: only a look on iOS shows it.
+- **The keyboard's policy is a literal**: the web's build refuses a computed `interactive-widget`, so the root says
+  `overlays-content` for every screen, and the atlas, the only one that ended above the keys, now does so itself
+  (`keys=host.keyboardHeight`). `.site/tools/compose.ts` takes the policy out of the framed app's page: a browser's
+  keyboard behaves there as before.
+- **A canvas must not pass more arguments than its surface registers** (f5da9e75b): the extra ones used to go through,
+  now the surface is never bound and stays blank, and neither compiler says so. Seven surfaces registered too few
+  (family_number, github_contributions, gl_transitions, origami_crane, selectable_grid_list, staggered_card_number,
+  timer); `gpu/tests/surface_arguments.rs` holds the registry to every `surface=name(…)` in the app.
+- **After a tap on a glass button no pan began on that screen again** (upstream 48fdabb1a, 2026-12-02): tap ⓘ, close the
+  sheet, and the demo could no longer be pulled down to close it, only the X did. Exact's own observer ignored the touch
+  and so never ended, and UIKit resets a touch's recognizers only together. A local patch of two lines,
+  `.parity/exact-issues/pointer-ignore.patch`; the cause and how it was read are in `pointer-ignore.md`.
+- **The Apple radius patch stays** (`radius-reduced.patch`): `Surface.swift` still lacks it; re-applied as is. A fresh
+  checkout needs both patches before an iOS build.
+- **Text on iOS sits up to 1 pt higher or lower** (e1d6fbcbc, expo/exact#2946): a `normal` line height is now the face's
+  own, as UIKit's. Old to new: 12 px 15 to 14, 13 px 16 to 15, 14 px 17 to 16, 16 px 18 to 19, 19 px 22 to 23, 20 px 23
+  to 24, 24 px 28 to 29, 28 px 33 to 34, 40 px 47 to 48, 48 px 56 to 58; with a line height given, the baseline of
+  15/20, 13/18 and 34/41 moves up by 1, 16/21 and 14/18 stay. Accepted: it is what UIKit draws.
+- **Bundled fonts on the web have their content's hash in the name**: `modules/web/index.js` looks a face up by its
+  file's name and found none, so Staggered Card Number's digits were in the system's font. It takes both names now, and
+  `.site/tools/parity/bundled-fonts.ts` (CI) opens every demo with such a view.
+- **Three demos' tests did not describe the demos** (clerk-toast, split-button, fractal-glass) and failed on the old
+  Exact too: corrected.
+
+## Checked, against main (1fe690b4) under the same conditions
+
+Both sides built here: the Demos app's Release build for the iPhone 17 simulator (iOS 27.0; one installed over the
+other), and the site composed with its demos artifact, served locally (`tools/serve.ts`).
+
+- **iOS, the app**: 0 errors, 42 warnings from the contract compiler. All 110 demos opened by address and photographed
+  on both builds, then walked from the launcher; the search, the Inspiration sheet, the atlas, the icon menu (Share,
+  View Code), the links and Back; 84 cold starts in a row, the last 18 with the gesture's patch: none bad. The pull to
+  close on 42 demos, after a tap on a glass button too: as on main, where `add-to-cart` and `expandable-mini-player` do
+  not close by a pull that starts mid-screen either. What differs is the text's height, above.
+- **iOS, the start**, launch screen to the launcher's first frame, in two rounds of three: 2.30, 2.20, 2.17 and 2.13,
+  3.93, 2.00 s (main 2.17, 1.93, 3.63 and 2.07, 4.40, 3.80 s; the machine was busy). The first commit takes 99.5 ms
+  (main 111.5), the first eight seconds 4.0 and 4.2 s of CPU (main 4.6 and 5.0), and the app holds 407 and 427 MB then
+  (main 399 and 395).
+- **iOS, at rest**: Sphere Waves 8.2 % of a core (main 9.1), Chessboard 9.0 (10.9), Sudoku 0.1 (0.1), the launcher after
+  a minute about 0.1 on both.
+- **The demos' own tests**: every Contract test, on the web host, passes. `cargo test -p demos-gpu --release`: 367
+  passed, 3 failed (`notion_qrcode` twice, `steddy_graph_interaction`), the same three as on main.
+- **The site** (Chrome): all 169 pages and the 110 demos in the framed phone compared, then links, navigation, sign-in,
+  motion, hover, reveal, states and every `tools/parity/sim-*.ts`: as on main, or explained in D30. `head-diff`,
+  `requests.ts` (Chrome and WebKit), `bundled-fonts.ts`, `tools/lint.sh contract | ts | generated`: pass.
+- **The app's page on the web** is 504 KB of HTML, 82 KB compressed (main 477 and 77): Exact writes more of the first
+  screen into it.
+
+Not checked: the demos' tests on iOS (no room on the disk for their runner); a physical iPhone; the Mac build (`bun
+exact.mjs dev --mac`), which no earlier upgrade checked either.
+
 # Upgrade to Exact 1fe690b4 (2026-11-28), from 4e87aee1
 
 27 upstream commits (main at 1fe690b4, "A list is live by the report that confirms its settled rows"). The reason is

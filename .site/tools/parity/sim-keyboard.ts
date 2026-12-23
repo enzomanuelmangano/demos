@@ -13,7 +13,7 @@
 // 4. The home's pull-down search: a dark keyboard (the home's colour scheme) with a blue search key; typing filters
 //    the results; Cancel lets go of the field and the keys slide down; nothing of the keyboard is left visible.
 // 5. Not framed (the app at /demos/app/ full window): no keyboard is ever built.
-// --shots writes DPR 2 (--dpr n) screenshots of the phone (before / after each step) into <dir>.
+// --shots writes screenshots (--dpr n) of the phone (before / after each step) into <dir>.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, newPage, type Page } from './cdp.ts';
@@ -102,7 +102,8 @@ async function openDemo(page: Page, slug: string) {
   }
 }
 
-const page = await newPage(cdp, 1440, { height: 1000, scale: args.includes('--dpr') ? Number(args[args.indexOf('--dpr') + 1]) : 2 });
+// At scale 2, Chrome 159 lays a sandboxed frame out at half its width: the app draws no phone in it.
+const page = await newPage(cdp, 1440, { height: 1000, scale: args.includes('--dpr') ? Number(args[args.indexOf('--dpr') + 1]) : 1 });
 // The hero arrow (web/sim-hint.js) is marked seen for this session, so nothing but
 // the probe drives the phone.
 await page.goto(`${origin}/demos`);

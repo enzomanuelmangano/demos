@@ -120,7 +120,8 @@ component AnimatedIndicatorList
                       column flex-shrink=0 align-self="flex-start" align-items="flex-start" width=mag(widths, 3)
                         animation=segAnim(delta(widths, 3), -1) animation-timeline="--ail" animation-range=segRange(3)
                         view width=1000 height=3 background-color="#000000" translate=`${1000 - nth(widths, 0)}px 0px`
-      column flex=1 min-height=0 overflow-y="auto" scroll-timeline="--ail y" testId="animated-indicator-list-scroll"
+      column flex=1 min-height=0 overflow-y="auto" -exact-safe-area-reach="none" scroll-timeline="--ail y"
+        testId="animated-indicator-list-scroll"
         column padding-bottom=400
           for e, i in data() key=i
             if e.header

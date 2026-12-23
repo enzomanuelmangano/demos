@@ -130,13 +130,6 @@ fn closeZone(slug: string): string = (
 // The route's platform dismissal is refused for every demo whose close is restricted.
 fn ownsDrags(slug: string): bool = closeZone(slug) != ""
 
-// The keyboard over a demo: RN on iOS never resizes the screen for it. A demo that moves for
-// the keys does so itself (cherry-blossom-qrcode's input riding useKeyboardHandler's height as
-// a keyboard toolbar here; verification-code(-face) lifting by half of it; KeyboardAvoidingView
-// nowhere): gl-transitions, dot-sheet and qrcode let the keys cover. So every
-// demo overlays the keys (`overlays-content`), and DemoScreen lays the demo out at the screen's
-// full height (the host still ends a full-screen route's own box at the keys).
-fn overlaysKeyboard(slug: string): bool = true
 // Demos whose GPU surface reads the attitude (RN: useAnimatedSensor(SensorType.ROTATION)).
 fn turns(slug: string): bool = slug == "threads-holo-ticket"
 // Demos whose GPU surface lights itself by the phone's attitude (past RN: card-shader-reflections).
@@ -288,24 +281,29 @@ component Demos
       // backdrop there, not black (cherry-blossom-qrcode's and verification-code-face's keys
       // showed black through their glass).
       background-color=(top(nav).name == "demo" and not desk ? demoOf(top(nav).params.slug).backdrop : "#000000")
-      // The phone's home overlays the keys too: its search blurs the home down to the screen's edge under them, and a
-      // shorter page would re-grid every page of icons (and show the root's black under the keys) as they rise.
-      interactive-widget=((top(nav).name == "home" and not desk) or (top(nav).name == "demo" and overlaysKeyboard(top(nav).params.slug)) ? "overlays-content" : "resizes-content")
+      // The keyboard covers the page and never shortens it, as RN on iOS: a demo that moves for the keys does so itself
+      // (cherry-blossom-qrcode's input riding useKeyboardHandler's height as a keyboard toolbar here;
+      // verification-code(-face) lifting by half of it; KeyboardAvoidingView nowhere): gl-transitions, dot-sheet and
+      // qrcode let the keys cover. DemoScreen lays the demo out at the screen's full height (the host still ends a
+      // full-screen route's own box at the keys). The phone's home too: its search blurs the home down to the screen's
+      // edge under them, and a shorter page would re-grid every page of icons (and show the root's black under the
+      // keys) as they rise. The atlas alone ends at them, itself (`keys`). A literal: the web's build refuses any other.
+      interactive-widget="overlays-content"
       for e in stack(nav) key=e.id
         // The Mac (a fine pointer in a window wider than a phone) has the atlas as its home, the
         // window's root: no Back. The SpringBoard is the phone's home.
         if e.name == "home" and desk
-          Atlas(demos=allDemos(), env=env, active=(top(nav).name == "home"), routeKey=`${e.id}`,
+          Atlas(demos=allDemos(), env=env, keys=host.keyboardHeight, active=(top(nav).name == "home"), routeKey=`${e.id}`,
             closable=false, leave=back, notes=feedback, add=addNote, edit=editNote)
         if e.name == "home" and web
-          column navigationKey=`${e.id}` navigationBar="none" -exact-safe-area="none" position="absolute" inset=0
+          column navigationKey=`${e.id}` navigationBar="none" -exact-safe-area-ignore="container" position="absolute" inset=0
             WebShell(demos=demos, all=allDemos(), env=env, slug="", zone="", framed=framed, vw=host.width, vh=host.height,
               safeTop=host.safeAreaTop, safeBottom=host.safeAreaBottom, open=openFlown, flown=flown, leave=back)
             if gpuWarm
               canvas surface=warm(top(nav).name == "home") width=1 height=1 position="absolute" left=0 top=0 pointer-events="none"
                 aria-hidden=true testId="gpu-warm"
         if e.name == "home" and not desk and not web
-          column navigationKey=`${e.id}` navigationBar="none" -exact-safe-area="none" position="absolute" inset=0
+          column navigationKey=`${e.id}` navigationBar="none" -exact-safe-area-ignore="container" position="absolute" inset=0
             Springboard(demos=demos, changed=changedSlugs, open=open)
             if gpuWarm
               canvas surface=warm(top(nav).name == "home") width=1 height=1 position="absolute" left=0 top=0 pointer-events="none"
@@ -316,22 +314,22 @@ component Demos
                 testId="open-atlas" position="absolute" right=12 bottom=12
                 text "Demo Atlas"
         if e.name == "atlas"
-          Atlas(demos=allDemos(), env=env, active=(top(nav).name == "atlas"), routeKey=`${e.id}`,
+          Atlas(demos=allDemos(), env=env, keys=host.keyboardHeight, active=(top(nav).name == "atlas"), routeKey=`${e.id}`,
             closable=(stack(nav).length > 1), leave=back, notes=feedback, add=addNote, edit=editNote)
         // The origami lab: one canvas, everything it draws fixed by the URL (gpu/src/origami_crane.rs).
         if e.name == "lab"
-          column navigationKey=`${e.id}` navigationBar="none" -exact-safe-area="none" position="absolute" inset=0
+          column navigationKey=`${e.id}` navigationBar="none" -exact-safe-area-ignore="container" position="absolute" inset=0
             canvas surface=origami_crane(e.params.spec) position="absolute" top=0 left=0 width="100%" height="100%"
               testId="origami-lab"
         // One demo as an atlas tile mounts it, for .parity/screen-atlas/gen-snapshots.ts.
         if e.name == "snap"
-          column navigationKey=`${e.id}` navigationBar="none" -exact-safe-area="none" position="absolute" inset=0
+          column navigationKey=`${e.id}` navigationBar="none" -exact-safe-area-ignore="container" position="absolute" inset=0
             SnapFrame(slug=e.params.slug, backdrop=demoOf(e.params.slug).backdrop, env=env)
         if e.name == "demo" and desk
           DeskDemo(slug=e.params.slug, name=demoOf(e.params.slug).name, backdrop=demoOf(e.params.slug).backdrop, env=env,
             routeKey=`${e.id}`, leave=back)
         if e.name == "demo" and web
-          column navigationKey=`${e.id}` navigationBar="none" -exact-safe-area="none" navigationPresentation="fullscreen"
+          column navigationKey=`${e.id}` navigationBar="none" -exact-safe-area-ignore="container" navigationPresentation="fullscreen"
             position="absolute" inset=0
             WebShell(demos=demos, all=allDemos(), env=env, slug=e.params.slug, zone=closeZone(e.params.slug), framed=framed, vw=host.width, vh=host.height,
               safeTop=host.safeAreaTop, safeBottom=host.safeAreaBottom, open=openFlown, flown=flown, leave=back)
@@ -343,7 +341,7 @@ component Demos
         if e.name == "demo" and not desk and not web
           // The open out of the icon and the close into it are RN's launch, drawn by the app's
           // module (DemoLaunch.swift) on UIKit's fullscreen presentation, not UIKit's zoom.
-          column navigationKey=`${e.id}` navigationBar="none" -exact-safe-area="none" navigationPresentation="fullscreen"
+          column navigationKey=`${e.id}` navigationBar="none" -exact-safe-area-ignore="container" navigationPresentation="fullscreen"
             position="absolute" inset=0
             background-color=demoOf(e.params.slug).backdrop closedby=(ownsDrags(e.params.slug) ? "none" : "closerequest")
             DemoScreen(demo=demoOf(e.params.slug), env=env, ownsDrags=ownsDrags(e.params.slug), zone=closeZone(e.params.slug), leave=back,

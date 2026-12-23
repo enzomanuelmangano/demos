@@ -806,7 +806,8 @@ Reproduced in Chrome with `--blink-settings=primaryPointerType=2,primaryHoverTyp
   height, the still's size): the phone always fits under the header (at 800x600 the frame is 513 px, its close button
   at y 148 with the frame scrolled to the header).
 
-**Preloads.** Exact's entry prepares every chunk its page's head does not preload (`host/web-js/build.mjs`,
+**Preloads.** (Superseded by D30: Exact prepares its own pieces only, and a page's chunk is fetched as its link is
+reached for.) Exact's entry prepares every chunk its page's head does not preload (`host/web-js/build.mjs`,
 `__EXACT_DEFERRED_CHUNKS__`: a low-priority `modulepreload` each, appended to `document.head` as it starts), so every
 page fetched all 22 articles' bodies, 3 docs' and the cards module (26 scripts) whether it links to them or not; Safari
 warns of each. `tools/preloads.ts` (in `bun run build`) writes `web/preloads.js` first into every page's head with this
@@ -855,7 +856,7 @@ alone. `/demos` is unchanged.
 **Speed.** The post activates on interaction (D16); `web/reveal.js` starts the runtime, which frames the app, only on
 a post with a phone from 1024 px, after the page's load and when idle. The phone behind the frame is a vector
 (`components/phone-bezel.contract`), not `/demos`'s still, which became the page's largest paint; the video's box is
-its own shape, so it does not either. The posts' content chunks (`demo-<slug>`) are held back to their own pages (D24).
+its own shape, so it does not either. Only a post itself fetches its content's chunk (`demo-<slug>`, D30).
 
 **Read article.** Only the framed copy has it (isolation.md §6): the app's list of readable demos and the bridge are
 inlined by `tools/compose.ts`; the icons' menu gets the item by an exact-match patch of `modules/index.js`
@@ -908,8 +909,8 @@ them: the first page's icons, the wallpaper (a third of the bytes), the other ic
 inlined first in the app's head, reads it as it streams and gives each `<img>` a `blob:` URL the moment its bytes are in.
 The name is the content's, so it is served `immutable`, and a page can never read another build's pack.
 
-- **Only `<img>`, only the packed paths** (relative, or absolute within the app). Anything else takes the browser's own
-  way. An image whose bytes are not in yet makes no request, draws nothing and answers as a loading one (`src`,
+- **Only `<img>`, only the packed paths** (relative, or absolute within the app; since Exact cc6cd760 also under the name
+  with its content's hash, which the host writes into an `<img>`: D30). Anything else takes the browser's own way. An image whose bytes are not in yet makes no request, draws nothing and answers as a loading one (`src`,
   `currentSrc`, `complete`, no `load`), so the app, its runtime and the bridge's `ready` need no change. It holds one
   transparent pixel meanwhile: with no source at all, every browser outlines the image's box, and a slow line showed a
   grid of empty boxes. (Firefox answers a `decode()`, and very rarely a `load`, for that pixel: the app decodes
@@ -1081,3 +1082,48 @@ Requests in Chrome at 1440, the pictures among them in brackets, before and afte
 The pages draw the same pixels, but for the faces (smaller pictures of the same people) and the small icons, which a
 browser puts at their exact place where it put a picture's box on a whole pixel (half a pixel at most). The covers come
 in sooner on every line tried (perf.md).
+
+## D30. Exact cc6cd760: files named by their content, and a page's code fetched as its link is reached for (2026-12-23)
+
+What the upgrade changed for the site; the app's side is in `../UPGRADE-NOTES.md`. Amends D24 (its "Preloads") and D27.
+
+**A page's code.** Exact's entry used to prepare every chunk of the build, so `web/preloads.js` held back what was not the
+page's own and, once the page was idle, fetched the code of every page it linked to: 26 articles from `/articles`, the
+terms and the privacy page from every footer. Exact now prepares its own pieces only (15 on the site) and asks for an
+authored `import()` (an article's text, a doc's, a demo post's, the cards) when a render needs it. So the script holds
+nothing back any more, and fetches the code of one other page: the one whose link the reader reaches for (the pointer
+over it, its focus, a touch, a press). A scroll brings one link after another under a pointer that is still, and a finger
+that scrolls lands on one, so it waits 50 ms, and a scroll calls it off. A finger gives no notice before it lands, so on a
+touch screen the links in view once the page has loaded and is idle are fetched too, three at most, unless the reader
+saves data. The build fails when a content module has no chunk of its own, when Exact's list of prepared pieces cannot be
+read, or when it names a content chunk.
+
+**Requests**, the first time in Chrome, scrolled to the end by a script, before and after:
+
+| page | before | after |
+|---|---|---|
+| `/articles` at 1440 / 390 | 31 / 31 | 5 / 8 |
+| an article (`checkbox-interactions`) | 27 | 23 |
+| `/` | 24 | 21 |
+| `/demos` at 1440 / 390 | 56 / 29 | 50 / 25 |
+| `/apps` | 41 | 38 |
+
+`/articles` fetched the code of the 26 articles it links to; now of the one reached for, and three on a touch screen.
+Scrolled by a hand it asks for more: the wheel to its end, the pointer over the list, took 36 requests and takes 9; twelve
+flicks of a finger took 40 and take 20, twelve of them the pages Chrome prepares ahead as the finger lands (D16).
+
+**Names.** Exact writes a second copy of each asset a page or a style names, with eight characters of its content's hash
+in the name (`github-0Y2CwmWD.svg`), and lists both in `routes.json` (`files`, `mediaAssets`). `compose.ts` serves the
+hashed ones as `immutable`. The site's own pictures were named by their bytes already (D29); the Demos app's pictures and
+fonts are what gains. The plain names stay, revalidated, for whoever holds them. What had to learn of the two names:
+
+- `optimize.ts` converts each distinct file once and writes the result under both names.
+- The launcher's pack answers for both names: an `<img>`'s attribute carries the hashed one, the app's web module (the
+  search list) writes the plain one.
+- `modules/web/index.js` finds a bundled font by its file's name: with the hash in it the lookup failed, and Staggered
+  Card Number's digits were drawn in the system's font. `tools/parity/bundled-fonts.ts`
+  (site-compose.yml) holds every such view to its own face.
+
+**The keyboard.** Exact now refuses a bound `interactive-widget`, so the app says `overlays-content` for every screen (the
+iPhone's behaviour, as before). On the web that would have written `interactive-widget=overlays-content` into the framed
+app's viewport for the first time; `compose.ts` takes it out again, so a phone's browser treats its keyboard as it did.

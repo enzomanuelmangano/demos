@@ -1,3 +1,7 @@
+[unstable]
+# The web nightly (`WEB_TOOLCHAIN`) reads a manifest's `[lints.cargo]` only with this; stable Cargo skips `[unstable]`.
+cargo-lints = true
+
 [env]
 # Builds never fetch or compile Hermes. Provision the pinned, attested bundle
 # once with the installer documented in README.md.
