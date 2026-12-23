@@ -95,12 +95,14 @@ async function run(engine: Engine) {
 
   const phone = await engine.tab(390);
   await step('the app on a phone, cold', async () => { await phone.goto('/demos/app/'); return until(phone, DRAWN); }, BUDGET.app, [1]);
-  const prints = await phone.eval<string>(PRINTS);
   await step('  a demo opened and closed', demo(phone), null, [0]);
   await phone.goto('/robots.txt'); // another document, then the app again
-  // A private session keeps no fetch on disk (Playwright's WebKit): the pack may be asked for once more there.
-  await step('the app on a phone, again', async () => { await phone.goto('/demos/app/'); return until(phone, DRAWN); }, BUDGET.again, engine.name === 'webkit' ? [0, 1] : [0]);
+  // Playwright's WebKit is a private session, with nothing on disk: it may ask for the pack once more, and for every
+  // file when the system is short of memory (its cache in memory goes).
+  const [budget, packs] = engine.name === 'webkit' ? [BUDGET.app, [0, 1]] : [BUDGET.again, [0]];
+  await step('the app on a phone, again', async () => { await phone.goto('/demos/app/'); return until(phone, DRAWN); }, budget, packs);
   await step('  a demo opened and closed', demo(phone), null, [0]);
+  const prints = await phone.eval<string>(PRINTS); // last: it asks for every picture itself
   await phone.close();
 
   let release = () => {};
