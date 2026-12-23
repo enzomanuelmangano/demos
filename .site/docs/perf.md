@@ -360,4 +360,11 @@ The pictures alone, under the host's own loader (its 5 s a try) on a line of the
 |---|---|---|---|
 | Sculptures in Words (1.2 MB) | 1.6 Mbps | 6.7 s, 20 requests | 6.8 s, 1 request |
 | Sculptures in Words | 800 kbps | 18.4 s, 30 requests | 13.5 s, 1 request |
-| Prequel Slider (1.8 MB) | 400 kbps | never: given up after 51 s and 167 requests | 39 s, 1 request |
+| Prequel Slider (1.8 MB) | 400 kbps | never: one piece of 30, given up after 236 s and 359 requests | 39 s, 1 request |
+
+A demo closed on the way and opened again 3 to 5 s later, by its icon, in the app itself (medians of 3 runs):
+
+| demo, closed with | line | before: drawn, asked for | after |
+|---|---|---|---|
+| Swipe Cards, 80 % in | 1.6 Mbps | 3.9 s, 22 requests | 2.0 s, 1 request |
+| Light on Painting, 55 % in | 1.6 Mbps | 10.1 s, 44 requests | 8.0 s, 1 request |
