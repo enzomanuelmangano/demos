@@ -14,11 +14,15 @@
 // 4. The app's script and the pack slow: the pack is asked for once the script is in, never before (it would hold the
 //    app back). Until its bytes are in, a picture makes no request, draws nothing (an <img> without a source draws an
 //    outline) and answers as a loading one, with no `load`; then every picture is drawn.
-// 5. The pack gone (404): every picture is still drawn, each from its own file, with the bytes the pack gave it.
+// 5. The pack gone (404): every picture is still drawn, each from its own file, with the bytes the pack gave it. The pack
+//    cut short halfway: it goes on where it was, and no picture is asked for; by a host that cuts it each time and knows
+//    no ranges, those it did not give come from their own files. The page loaded again or closed before the pack is in:
+//    no picture is asked for on its way out (a browser stops the pack while the page is still there).
 // 6. The GPU demos' pictures, asked for as a demo's canvas asks (so without a GPU too): one file a demo and none of its
 //    pieces, each piece with its own file's bytes. The file cut short, or its demo closed on the way and opened again (in
 //    the framed app): it goes on where it was. The file gone, or cut short each time: what it did not give comes from
-//    the pieces' own files. Then Art Gallery opened for real: in Chrome on a software GPU, so in CI too.
+//    the pieces' own files. The page loaded again before the file is in: nothing of it asked for on its way out. Then Art
+//    Gallery opened for real: in Chrome on a software GPU, so in CI too.
 // 7. The site's own pages, a page of each kind scrolled to its end: every picture drawn, no more asked for than its
 //    budget, and the covers' file only by /articles; then again in the same tab: none. The covers' file whole, gone, or
 //    cut short halfway: every card draws its own cover, what the file did not give from the covers' own files; and once
@@ -48,10 +52,13 @@ const GPU_PACK = /^\/demos\/app\/assets\/gpu-/, GPU_PIECE = /^\/demos\/app\/asse
 let failed = 0;
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failed++; };
 
-let seen: string[] = [], packGone = false, packHeld: Promise<void> | null = null, scriptLate = 0;
+let seen: string[] = [], packHeld: Promise<void> | null = null, scriptLate = 0;
+/** What becomes of the launcher's pack: gone (404); cut short halfway, once or always (by a host that knows no ranges
+    either); or stuck after a tenth. */
+let packFault: 'gone' | 'once' | 'always' | 'stuck' | null = null, packRanges: (string | null)[] = [];
 /** What becomes of a GPU demo's file: gone (404); cut short halfway, once or always (by a host that knows no ranges
-    either); or stuck there until the page hangs up. */
-let gpuFault: 'gone' | 'once' | 'always' | 'stuck' | null = null, hungUp = false, ranges: (string | null)[] = [];
+    either); stuck there until the page hangs up; or silent after its first bytes. */
+let gpuFault: 'gone' | 'once' | 'always' | 'stuck' | 'silent' | null = null, hungUp = false, ranges: (string | null)[] = [];
 /** What becomes of the covers' file: gone, cut short halfway, or stuck after a tenth. */
 let coversFault: 'gone' | 'cut short halfway' | 'stuck' | null = null;
 const proxy = Bun.serve({
@@ -59,8 +66,14 @@ const proxy = Bun.serve({
   async fetch(req) {
     const { pathname, search } = new URL(req.url);
     seen.push(pathname);
-    if (packGone && PACK.test(pathname)) return new Response('gone', { status: 404, headers: { 'access-control-allow-origin': '*' } });
-    if (PACK.test(pathname)) await packHeld;
+    if (PACK.test(pathname)) { packRanges.push(req.headers.get('range')); await packHeld; }
+    if (PACK.test(pathname) && packFault) {
+      const headers = { 'access-control-allow-origin': '*' }, fault = packFault;
+      if (fault === 'gone') return new Response('gone', { status: 404, headers });
+      if (fault === 'once') packFault = null;
+      const whole = new Uint8Array(await (await fetch(origin + pathname)).arrayBuffer()), part = whole.slice(0, whole.length / (fault === 'stuck' ? 10 : 2));
+      return new Response(fault === 'stuck' ? new ReadableStream({ start(c) { c.enqueue(part); } }) : part, { headers });
+    }
     if (COVERS.test(pathname) && coversFault === 'gone') return new Response('gone', { status: 404 });
     if (COVERS.test(pathname) && coversFault) {
       const whole = new Uint8Array(await (await fetch(origin + pathname)).arrayBuffer()), stuck = coversFault === 'stuck', part = whole.slice(0, whole.length / (stuck ? 10 : 2));
@@ -72,8 +85,8 @@ const proxy = Bun.serve({
       if (fault === 'gone') return new Response('gone', { status: 404, headers: cors });
       if (fault === 'once') gpuFault = null;
       const whole = new Uint8Array(await (await fetch(origin + pathname)).arrayBuffer()), half = whole.slice(0, whole.length >> 1);
-      if (fault !== 'stuck') return new Response(half, { headers: cors });
-      return new Response(new ReadableStream({ start(c) { c.enqueue(half); }, cancel() { hungUp = true; } }), { headers: cors });
+      if (fault === 'once' || fault === 'always') return new Response(half, { headers: cors });
+      return new Response(new ReadableStream({ start(c) { c.enqueue(fault === 'stuck' ? half : whole.slice(0, 1000)); }, cancel() { hungUp = true; } }), { headers: cors });
     }
     const headers = new Headers(req.headers);
     headers.set('accept-encoding', 'identity'); // the local server compresses at the first ask, for seconds
@@ -101,7 +114,7 @@ const webkit = async (dir: string): Promise<Engine> => {
   const browser = await pw.webkit.launch();
   return { name: 'webkit', quit: () => browser.close(), tab: async (width) => {
     const ctx = await browser.newContext({ viewport: { width, height: width < 800 ? 844 : 900 }, hasTouch: width < 800, isMobile: width < 800 }), page = await ctx.newPage();
-    const app = (e: string) => page.frames().find((f: any) => f.url().includes('/demos/app/')).evaluate(e);
+    const app = async (e: string) => page.frames().find((f: any) => f.url().includes('/demos/app/')).evaluate(e);
     return { goto: (path) => page.goto(base + path, { waitUntil: 'commit' }), eval: (e) => page.evaluate(e), app, close: () => ctx.close() };
   } };
 };
@@ -179,15 +192,35 @@ async function run(engine: Engine) {
   check(filled && !seen.some((p) => PICTURE.test(p)) && await slow.eval<boolean>(`window.loads === document.images.length`), `${engine.name} the pack slow: then every picture is drawn from it, with one \`load\` each`);
   await slow.close();
 
-  packGone = true;
-  const late = await engine.tab(390);
-  seen = [];
-  await late.goto('/demos/app/');
-  const drawn = await until(late, DRAWN), files = seen.filter((p) => PICTURE.test(p)).length;
-  check(drawn && files > 100, `${engine.name} the pack gone: every picture drawn from its own file (${files} requests)`);
-  check(!!prints && prints === await late.eval<string>(PRINTS), `${engine.name} the pack gone: the same pictures, in the same places, as from the pack`);
-  packGone = false;
-  await late.close();
+  for (const [fault, what] of [['gone', 'gone'], ['once', 'cut short halfway'], ['always', 'cut short halfway each time']] as const) {
+    packFault = fault;
+    const late = await engine.tab(390);
+    [seen, packRanges] = [[], []];
+    await late.goto('/demos/app/');
+    const drawn = await until(late, DRAWN), files = seen.filter((p) => PICTURE.test(p)).length, tries = packRanges.map((r) => r ?? 'whole').join(', ');
+    const well = fault === 'gone' ? files > 100 && packRanges.length === 1 : fault === 'once' ? files === 0 && /^whole, bytes=[1-9]\d+-$/.test(tries) : files > 0 && files < 100 && packRanges.length === 2;
+    check(drawn && well, `${engine.name} the pack ${what}: every picture drawn, ${files} from their own files; the pack asked for: ${tries}`);
+    check(!!prints && prints === await late.eval<string>(PRINTS), `${engine.name} the pack ${what}: the same pictures, in the same places, as from the whole pack`);
+    packFault = null;
+    await late.close();
+  }
+  for (const [path, width] of [['/demos', 1440], ['/demos/app/', 390]] as const) {
+    packFault = 'stuck';
+    const early = await engine.tab(width), asks = () => seen.filter((p) => PICTURE.test(p)).length;
+    // The pack is in the first tenth: the pictures wait, the launcher has mounted them all.
+    const begun = () => until(early, `[...document.images].filter((i) => i.currentSrc.startsWith('blob:')).length > 5 && document.images.length > 100`, 55000, path === '/demos' ? 'app' : 'eval');
+    await early.goto(path);
+    const first = await begun();
+    seen = [];
+    await early.eval('location.reload()').catch(() => {});
+    await Bun.sleep(1500);
+    const reload = asks(), second = await begun();
+    seen = [];
+    await early.close();
+    await Bun.sleep(1500);
+    packFault = null;
+    check(first && second && reload + asks() === 0, `${engine.name} ${path} with its pack on the way: loaded again, ${reload} pictures asked for on its way out; closed, ${asks()}${first && second ? '' : ': the page did not get there'}`);
+  }
 
   const demo1 = await engine.tab(390), all = Object.keys(pieces), one = all.find((f) => f.includes('swipe-cards')) ?? all[0];
   const counted = () => ({ files: seen.filter((p) => GPU_PACK.test(p)).length, pieces: seen.filter((p) => GPU_PIECE.test(p)).length });
@@ -208,9 +241,26 @@ async function run(engine: Engine) {
     gpuFault = fault;
     [seen, ranges] = [[], []];
     const same = await tab.eval<string>(asked(pieces[one])) === own[one], { files, pieces: n } = counted(), of = pieces[one].length, on = `,bytes=${half}-`;
-    check(same && (fault === 'gone' ? files === 1 && n === of : ranges.join() === on && (fault === 'once' ? n === 0 : n > 0 && n < of)),
+    check(same && (fault === 'gone' ? files === 1 && n === of : fault === 'once' ? ranges.join() === on && n === 0 : ranges.join() === on && n > 0 && n < of),
       `${engine.name} a GPU demo's file ${what}: its pictures are right, ${files} asked for, ${n} of its ${of} pieces from their own files`);
     gpuFault = null;
+    await tab.close();
+  }
+  for (const [fault, what] of [['silent', 'just begun'], ['stuck', 'half in']] as const) {
+    const tab = await engine.tab(390);
+    await tab.goto('/demos/app/');
+    await until(tab, DRAWN);
+    gpuFault = fault;
+    seen = [];
+    await tab.eval(`void ${asked(pieces[one])}.catch(() => {})`);
+    await Bun.sleep(700);
+    const { files } = counted();
+    seen = [];
+    await tab.eval('location.reload()').catch(() => {});
+    await Bun.sleep(1500);
+    const out = counted();
+    gpuFault = null;
+    check(files === 1 && out.files + out.pieces === 0, `${engine.name} the page loaded again with a GPU demo's file ${what}: ${out.files} files and ${out.pieces} pieces asked for on its way out`);
     await tab.close();
   }
   const shut = await engine.tab(1440);

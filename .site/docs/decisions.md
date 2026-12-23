@@ -919,10 +919,17 @@ The name is the content's, so it is served `immutable`, and a page can never rea
   much as a high one did), so a pack asked for first would delay the app itself (6.8 s to the launcher instead of 4.9 s
   on that line). Now the app starts as before and the pack travels while its script runs. At a demo's own address it
   waits for the first picture asked for, as the files did.
-- **The files stay deployed.** The pack missing, cut short, not pictures (a network's filter that answers with a page of
-  its own) or silent for 45 s with pictures waiting: each picture left loads from its own file, as before. (45 s: on a
-  host that heeds priorities, the app's 2 MB of GPU files silence it for 20 s at 800 kbps.) An `app-*.js` a browser kept
-  from an earlier build asks for the files too.
+- **A pack that stops is asked for again**, from the first picture that is not in (a range): it was cut short, or silent
+  for 25 s with pictures waiting (on a host that heeds priorities, the app's 2 MB of GPU files silence it for 20 s at
+  800 kbps). A second later, not at once: a browser stops a page's downloads as the reader loads it again, leaves it or
+  closes the tab, while its scripts still run, and the page took that for a failure and asked for up to 295 icons nobody
+  would see. While the line gives nothing, after 2, 4, 8 and 16 seconds more, or as soon as it is back: a phone in a
+  tunnel; or a reader whose next page is slow to answer, for Safari refuses every download until it does, and may keep
+  this page for the back button. After two tries in two seconds, it came back without its icons, for good.
+- **The files stay deployed.** The pack missing, a network's filter that answers with a page of its own, a line that stays
+  silent, half a minute without a line: each picture left loads from its own file, as before. So it does when a network
+  refuses this file alone: after the second try that brings nothing, one picture's own file tells it from a line that is
+  gone. An `app-*.js` a browser kept from an earlier build asks for the files too.
 - **What it costs**: one new or changed icon renames the pack, so a returning phone downloads all of it again, once
   (774 KB), where it asked 107 times and downloaded the one.
 - **Loud.** The compose fails when the app no longer names the wallpaper, names fewer than 100 icons, or names one
@@ -931,7 +938,7 @@ The name is the content's, so it is served `immutable`, and a page can never rea
 - **The page's fallback timer is 60 s** after the frame's load (it was 800 ms). The frame's `load` used to wait for every
   picture; it no longer does, and on a slow line 800 ms showed a phone with 29 of its 50 pictures. The phone shows when
   the app says `ready`, which waits for every picture on screen; the timer is for an app that never says it, so it is as
-  long as the app itself tries, and longer than the pack's silence.
+  long as the app itself tries, and longer than two of the pack's silences.
 
 The tab's icon and the manifests are kept (`compose.ts`; how long is D29's): Chrome asked for the tab's icon again at
 every in-app navigation, a demo's open and close included.
@@ -983,10 +990,13 @@ app, its GPU module and the host are not touched, and see 64 KiB answers as befo
   which Vercel answers with a 206, and which a page may ask of another origin without asking first: the sandboxed frame
   does). Opened again when the bytes are gone (30 s), the canvas asks for the pictures it has not whole, and the range
   starts at the first of them: Art Gallery is one picture, and starts over. A range goes past the browser's cache
-  (`no-store`), which may hold the file compressed and would cut the compressed bytes.
-- **The pieces stay deployed.** The file missing, not ours (a network's filter that answers with a page of its own: a pack
-  starts with a mark), silent for 20 s with pieces waiting, or ended again without a piece more: what it did not bring
-  comes from the pieces' own files. An `app-*.js` a browser kept from an earlier build asks for the files too.
+  (`no-store`), which may hold the file compressed and would cut the compressed bytes. With pieces waiting, a dropped
+  line's file starts again by itself, a second later and then as D27's pack does, not at once: a page on its way out asked
+  for the file again, or for its pieces (all 98 of Art Gallery's in Safari's engine, left for another site).
+- **The pieces stay deployed.** The file missing or not ours (a network's filter answers with a page of its own, where a
+  pack starts with a mark), 20 s of silence with pieces waiting, half a minute without a line, or a line that refuses this
+  file alone (told as D27's pack tells it): what it did not bring comes from the pieces' own files. An `app-*.js` a browser
+  kept from an earlier build asks for the files too.
 - **Memory**: the file's bytes stay in the page until 30 s after the last ask; the GPU module keeps its own copy, as
   before.
 - **Loud.** The compose fails when a source draws pictures (`image!`) and gates them in another way than the one it reads,

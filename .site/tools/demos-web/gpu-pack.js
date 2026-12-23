@@ -7,20 +7,23 @@
    the canvas asks. An ask given up (the host gives each try 5 s) ends alone and loses nothing: the file goes on, and the
    next try finds what came meanwhile.
    - A file stops when its demo is closed (the last ask given up before its 5 s; else 2 s after it), when its page is left,
-     or when the line drops. The next piece asked for starts it again where it stopped, as a range.
+     or when the line drops. The next piece asked for starts it again where it stopped, as a range; after a drop, the
+     pieces still waiting do too, a second later, then after 2, 4, 8 and 16.
    - The bytes are let go 30 s after the last ask: the canvas keeps the pictures it has whole (bytes.rs STORE). A demo closed
      on the way and opened after that asks for those it lacks: the range starts at the first of them.
-   - The file missing, something else in its place, silent for 20 s with pieces waiting, or ended without one piece more:
+   - The file missing, something else in its place, ended without one piece more and not for the line, refused by a line
+     that carries all else, not one piece more in half a minute without a line, or silent for 20 s with pieces waiting:
      what it did not bring comes from the pieces' own files, which stay deployed. */
 (function () {
   const PACKS = '__GPU_PACKS__'; // [[file, [[picture, bytes], …]], …]
-  const PIECE = 65536, MARK = 'GPUPACK\n', TRY = 4500, SILENCE = 20000, IDLE = 2000, KEPT = 30000;
+  const PIECE = 65536, MARK = 'GPUPACK\n', TRY = 4500, SILENCE = 20000, IDLE = 2000, KEPT = 30000, LOST = 30000;
   const base = new URL('.', document.baseURI).href, ask = window.fetch;
   const packs = [], packed = new Map(); // a piece's address → { pack, from, to }: its place in its pack
   for (const [file, pictures] of PACKS) {
     // bytes: the file's, here between `from` and `got`, or null. load: the download adding to them, { at: where it
-    // started, heard, stop }, or null. waits: the asks not answered yet.
-    const pack = { file, size: MARK.length, bytes: null, from: 0, got: 0, load: null, waits: new Set(), timer: 0, failed: false };
+    // started, heard, stop }, or null. waits: the asks not answered yet. lost: since when the line brings nothing, or 0;
+    // pause: until it is tried again.
+    const pack = { file, size: MARK.length, bytes: null, from: 0, got: 0, load: null, waits: new Set(), timer: 0, lost: 0, pause: 1000, failed: false };
     packs.push(pack);
     for (const [picture, size] of pictures) {
       const address = `${base}assets/demos-gpu-images/chunks/${picture.split('/').map(encodeURIComponent).join('/')}`; // as the host writes it
@@ -28,12 +31,14 @@
         const from = pack.size;
         pack.size += Math.min(PIECE, size - at);
         packed.set(`${address}.${at / PIECE}`, { pack, from, to: pack.size });
+        pack.piece ??= `${address}.0`;
       }
     }
   }
 
   const hold = (pack, from) => { pack.bytes = new Uint8Array(pack.size); pack.from = pack.got = from; };
-  const letGo = (pack) => { pack.bytes = null; pack.from = pack.got = 0; };
+  const found = (pack) => { pack.lost = 0; pack.pause = 1000; };
+  const letGo = (pack) => { pack.bytes = null; pack.from = pack.got = 0; found(pack); };
   const give = (pack) => {
     for (const wait of [...pack.waits]) if (wait.to <= pack.got) {
       pack.waits.delete(wait);
@@ -70,6 +75,8 @@
     const answer = await ask(base + pack.file, { signal: load.stop.signal, ...(load.at && { headers: { range: `bytes=${load.at}-` }, cache: 'no-store' }) });
     if (pack.load !== load) return;
     if (!answer.ok) throw new Error(`gpu pack: ${answer.status}`);
+    const length = answer.headers.get('content-length');
+    if (answer.status === 206 && length && Number(length) !== pack.size - load.at) throw new Error('gpu pack: another range');
     if (load.at && answer.status !== 206) hold(pack, 0); // the whole file instead of its end
     const reader = answer.body.getReader();
     while (pack.got < pack.size) {
@@ -79,6 +86,7 @@
       pack.bytes.set(value, pack.got);
       pack.got += value.length;
       load.heard = performance.now();
+      if (pack.got - load.at >= PIECE || pack.got === pack.size) found(pack);
       // A network's filter may answer with a page of its own, and a 200.
       if (!pack.from && pack.got >= MARK.length && String.fromCharCode(...pack.bytes.subarray(0, MARK.length)) !== MARK) {
         letGo(pack);
@@ -94,11 +102,19 @@
       hold(pack, first > MARK.length ? first : 0);
     }
     const load = pack.load = { at: pack.got, heard: performance.now(), stop: new AbortController() };
-    read(pack, load).catch(() => {
+    read(pack, load).catch((e) => {
       if (pack.load !== load) return; // stopped, by `stop` or `fail`
-      if (pack.got - load.at < PIECE) return fail(pack);
-      stop(pack); // the line dropped: at each start a piece more, so no more requests than the pieces and one
-      if (pack.waits.size) start(pack);
+      const now = performance.now(), since = pack.lost ||= now;
+      // Not a piece more, and not for the line: this file. Or tried enough.
+      if (pack.got - load.at < PIECE && (!(e instanceof TypeError) || now - since > LOST)) return fail(pack);
+      stop(pack);
+      // The line, or a network that refuses this one file? The second time, a piece's own tells.
+      if (since < now) ask(pack.piece).then(({ ok }) => { if (ok && pack.lost === since && !pack.load) fail(pack); }, () => {});
+      // Not at once: a browser stops the file as the reader leaves the page or loads it again, while the page is still
+      // there, and it asked for the file again, or for up to 98 pieces, on its way out. A second later that page is gone,
+      // or, on a slow line, still waiting for the next one (launcher-pack.js).
+      setTimeout(() => { if (!pack.load && pack.waits.size) start(pack); }, pack.pause); // unless asked for again meanwhile
+      pack.pause = Math.min(pack.pause * 2, 16000);
     });
     watch(pack);
   };
@@ -126,5 +142,5 @@
   };
   // Chrome does not keep for the back button a page that goes on receiving: left, its files stop; shown again, go on.
   addEventListener('pagehide', (e) => { if (e.persisted) for (const pack of packs) if (pack.load) stop(pack); });
-  addEventListener('pageshow', (e) => { if (e.persisted) for (const pack of packs) if (pack.waits.size && !pack.load) start(pack); });
+  addEventListener('pageshow', (e) => { if (e.persisted) for (const pack of packs) if (pack.waits.size && !pack.load) { found(pack); start(pack); } });
 })();
