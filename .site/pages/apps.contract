@@ -6,8 +6,10 @@ use Container from "../components/shell.contract"
 use PatternsAppStoreQr, PatternsPlayQr from "../components/qr.contract"
 use mePicture from "../content-gen/pictures.contract"
 
-fn patternsAppStore(): string = "https://apps.apple.com/app/id6809395535"
-fn patternsPlay(): string = "https://play.google.com/store/apps/details?id=com.chesspatterns.app"
+// Each opens its own store on every device, through patterns.gg, which counts the click; a phone with Patterns
+// installed opens the app instead. tools/qr.ts has the same two links.
+fn patternsAppStore(): string = "https://check.patterns.gg/reactiive_apple"
+fn patternsPlay(): string = "https://check.patterns.gg/reactiive_android"
 // William Candillon's "Chess" episode of "Can it be done in React Native?" (the link react-native-chessboard's README
 // gives) and his profile.
 fn chessEpisode(): string = "https://youtu.be/JulJJxbP_T0"

@@ -8,12 +8,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Each QR code: its component's name, the link it opens and its error correction. The stores' codes are scanned off a
-// screen, with nothing over them: level L keeps them coarse (29 and 33 modules; at H the Play link needs 49).
+// screen, with nothing over them: level L keeps them coarse (29 modules each; at H they need 37).
 // TestFlight for /demos; the stores for /apps.
 const CODES = [
   { name: 'TestFlightQr', value: 'https://testflight.apple.com/join/uB9PQHuT', what: 'The TestFlight QR code', level: 'H' },
-  { name: 'PatternsAppStoreQr', value: 'https://apps.apple.com/app/id6809395535', what: "Patterns' App Store QR code", level: 'L', board: true },
-  { name: 'PatternsPlayQr', value: 'https://play.google.com/store/apps/details?id=com.chesspatterns.app', what: "Patterns' Google Play QR code", level: 'L', board: true },
+  { name: 'PatternsAppStoreQr', value: 'https://check.patterns.gg/reactiive_apple', what: "Patterns' App Store QR code", level: 'L', board: true },
+  { name: 'PatternsPlayQr', value: 'https://check.patterns.gg/reactiive_android', what: "Patterns' Google Play QR code", level: 'L', board: true },
 ] as const;
 const F = 7, S = 0.8, R = 0.26;
 // Numbers to 4 decimals (the reference prints float noise such as 0.09999999999999998: same shape, a third the bytes).
