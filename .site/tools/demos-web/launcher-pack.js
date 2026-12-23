@@ -11,9 +11,9 @@
    then after 2, 4, 8 and 16. When it cannot be had (it is missing, something else is in its place, a try ends without one
    picture more and not for the line, or the line carries all but this file) every picture still waiting, and any asked
    for later, loads from its own file, which stays deployed.
-   The fonts come last, and are the page's once read: a text drawn before that changes to its own once. The page's rules
-   for them are off (the host asks for every font a rule names as it starts) and serve when the pack cannot be had. A demo
-   at its own address is drawn before any launcher: its own fonts are asked for ahead, each from its own file. */
+   The fonts come last, and are the page's once read. The page's rules for them are off (the host asks for every font a
+   rule names as it starts) and serve when the pack cannot be had. A demo drawn before they are in, at its own address or
+   opened from the launcher on a slow line, asks for its own ahead of them, each from its own file. */
 (function () {
   // { file, app: the app's own script, pictures: [[path, bytes, hash], …], fonts: [[family, bytes, descriptors, path], …],
   //   demos: [[slug, its fonts' families…], …] }
@@ -147,10 +147,17 @@
   if (location.pathname === base.pathname) new PerformanceObserver((list, all) => {
     if (list.getEntries().some((e) => e.name.endsWith(PACK.app))) { all.disconnect(); load(); }
   }).observe({ type: 'resource', buffered: true });
-  // Not `optional`, as the fonts' rules say: Safari's engine and Firefox draw such a face's text in Times while it loads.
-  else for (const [family, , as, path] of PACK.fonts) if (PACK.demos.some(([slug, ...its]) => location.pathname.endsWith(`/${slug}`) && its.includes(family))) {
-    const face = new FontFace(family, `url(${base.href + path})`, as);
-    document.fonts.add(face);
-    face.load().catch(() => {});
-  }
+  // A demo's own fonts, those the pack has not brought yet. Not `optional`, as their rules say: Safari's engine and Firefox
+  // draw such a face's text in Times while it loads.
+  const asked = new Set(), ahead = (slug) => {
+    const its = PACK.demos.find(([name]) => name === slug) ?? [];
+    for (const [family, , as, path] of failed ? [] : PACK.fonts.slice(Math.max(0, next - PACK.pictures.length))) if (its.includes(family) && !asked.has(family)) {
+      const face = new FontFace(family, `url(${base.href + path})`, as);
+      asked.add(family);
+      document.fonts.add(face);
+      face.load().catch(() => {});
+    }
+  };
+  if (location.pathname !== base.pathname) ahead(location.pathname.split('/').pop());
+  addEventListener('click', ({ target }) => ahead(target.closest?.('[data-testid^="icon-"]')?.dataset.testid.slice(5)), true);
 })();

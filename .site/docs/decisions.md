@@ -1152,14 +1152,14 @@ new surface until it is loaded again.
 **The demos' fonts.** The host asks for every font the app bundles, first of all and at every address: by the pages'
 preloads, and again by their `@font-face` rules (Exact's `boot-fonts.js` loads each family a rule names). The preloads go,
 and the rules get `media="not all"`: off, but still there to be read, since `modules/web/index.js` finds a family by its
-file. The fonts are the last 230 KB of the launcher's pack, after its pictures, and each is the page's once it is in. At a
-demo's own address the script asks for that demo's fonts alone. Not as `optional`, which the rules say: while such a face
-loads, Safari's engine and Firefox draw its text in Times. If the pack cannot be had, the rules are switched on, as `swap`:
-an `optional` font that comes long after the first paint is never drawn (Chrome, Firefox). An eighth font was asked for
-that no demo draws with.
+file. The fonts are the last 230 KB of the launcher's pack, after its pictures, and each is the page's once it is in. A
+demo drawn before that asks for its own fonts alone, from their files: at its own address, and opened from the launcher
+while the pack is on its way (at 1.6 Mbps its text had its font 5 s late, now 0.6 to 1.1 s). Not as `optional`, which the
+rules say: while such a face loads, Safari's engine and Firefox draw its text in Times. If the pack cannot be had, the
+rules are switched on, as `swap`: an `optional` font that comes long after the first paint is never drawn (Chrome,
+Firefox). An eighth font was asked for that no demo draws with.
 
-A text drawn before its font is in changes to it once, where `optional` would have kept the fallback for the visit: a demo
-opened within the seconds the pack needs, or one whose own file comes late.
+A text drawn before its font is in changes to it once, where `optional` would have kept the fallback for the visit.
 
 **Requests** in Chrome, first / again, a page scrolled to its end (`tools/parity/requests.ts` holds the budgets):
 
