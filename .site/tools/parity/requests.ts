@@ -214,8 +214,10 @@ async function run(engine: Engine) {
   seen = [];
   await real.goto('/demos/app/demo/art-gallery');
   for (let i = 0; i < 300 && !seen.some((p) => GPU_PACK.test(p) || GPU_PIECE.test(p)); i++) await Bun.sleep(100);
-  // The host hides a canvas until its surface has presented a frame, which this one does once every picture is in.
-  const drew = seen.some((p) => p.endsWith(gallery)) && await until(real, `[...document.querySelectorAll('canvas')].some((c) => c.width > 1 && c.style.visibility !== 'hidden')`, 60000), its = counted();
+  // The host hides a canvas until its surface has presented a frame, which this one does once every picture is in (one it
+  // has not sized yet, 300 wide, is not hidden), and again when the GPU is lost: shown, and still a second later.
+  const shown = `[...document.querySelectorAll('canvas')].some((c) => c.width >= innerWidth && c.style.visibility !== 'hidden')`;
+  const drew = seen.some((p) => p.endsWith(gallery)) && await until(real, shown, 60000) && (await Bun.sleep(1000), await real.eval<boolean>(shown)), its = counted();
   if (its.files || its.pieces || browser !== engine) check(drew && its.files === 1 && its.pieces === 0, `${engine.name} Art Gallery opened: ${drew ? 'drawn' : 'NOT drawn'}, ${its.files} file, ${its.pieces} of its ${pieces[gallery].length} pieces`);
   else console.log(`--   ${engine.name} Art Gallery opened: not checked, this browser has no GPU`);
   await real.close();
