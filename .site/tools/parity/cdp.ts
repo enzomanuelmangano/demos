@@ -71,7 +71,8 @@ export async function launch({ port = 9340, headed = false, scrollbars = false, 
     '--window-size=1440,900', 'about:blank',
   ], { stdio: 'ignore' });
   let ver: any;
-  for (let i = 0; i < 100 && !ver; i++) { try { ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); } catch { await Bun.sleep(100); } }
+  // A minute: CI's runner took more than ten seconds over its first Chrome.
+  for (let i = 0; i < 600 && !ver && proc.exitCode === null; i++) { try { ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); } catch { await Bun.sleep(100); } }
   if (!ver) throw new Error('chrome did not start');
   const cdp = await Cdp.connect(ver.webSocketDebuggerUrl);
   const kill = () => { try { proc.kill('SIGKILL'); } catch {} try { rmSync(dir, { recursive: true, force: true }); } catch {} };
