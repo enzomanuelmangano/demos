@@ -6,9 +6,9 @@
 //   A pack is one list's pieces end to end, in the order the canvas asks for them.
 // - Its name carries its content's hash: compose.ts serves it `immutable`, and a page can never read another build's.
 // - Pictures in no list (embedded in the module, or drawn by another way) and in two lists stay as they are.
-// - Loud: a surface that gates in another way, a list that is not plain names, or a picture whose pieces are not its
-//   source's bytes fail the compose instead of quietly going back to a request per piece. After a merge that touches the
-//   Demos app alone, .github/workflows/site-demos-web.yml tries it on the new artifact:
+// - Loud: a source that draws pictures and gates them in another way, a list that is not plain names, each once, or a
+//   picture whose pieces are not its source's bytes fail the compose instead of quietly going back to a request per piece.
+//   After a merge that touches the Demos app alone, .github/workflows/site-demos-web.yml tries it on the new artifact:
 //   bun tools/demos-web/gpu-pack.ts --dry-run <dist>
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -28,41 +28,47 @@ const git = (...a: string[]) => {
 
 /** Each gated surface's pictures, by its source's name, as the sources at `rev` list them. */
 function lists(rev: string): [string, string[]][] {
-  // Every source that calls `gate`, in whatever way (bytes.rs defines it; its test wants it in each that draws a picture).
-  const gated = git('grep', '-l', '-E', '(^|[^[:alnum:]_])gate\\(', rev, '--', 'gpu/src').split('\n').filter((f) => f && !f.endsWith('/bytes.rs'));
-  if (!gated.length) throw new Error(`gpu pack: no surface gates its pictures at ${rev}: they arrive in another way now`);
-  return gated.map((f) => {
-    const source = git('show', f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  // Every source with a picture (`image!`) or a word of `gate`, however it is called; bytes.rs defines both.
+  const sources = git('grep', '-l', '-E', '(^|[^[:alnum:]_])(gate([^[:alnum:]_]|$)|image!)', rev, '--', 'gpu/src').split('\n').filter((f) => f && !f.endsWith('/bytes.rs'));
+  const found = sources.flatMap((f): [string, string[]][] => {
+    const source = git('show', f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''), gates = source.match(/\bgate\b/g)?.length ?? 0;
+    if (!gates && !source.includes('image!')) return []; // in a comment alone
     const list = /\bconst IMAGES: &\[&str\] = &\[([\s\S]*?)\];/.exec(source)?.[1];
-    if (!list || !/\bgate\(\s*IMAGES\s*,/.test(source)) throw new Error(`gpu pack: ${f} does not gate a \`const IMAGES: &[&str]\` of its own with \`gate(IMAGES, …)\``);
+    if (!list || gates !== 1 || !/\bgate\(\s*IMAGES\s*,/.test(source)) throw new Error(`gpu pack: ${f} does not gate a \`const IMAGES: &[&str]\` of its own with one \`gate(IMAGES, …)\``);
     const pictures = list.split(',').map((name) => name.trim()).filter(Boolean).map((name) => {
       if (!/^"[^"\\]+"$/.test(name)) throw new Error(`gpu pack: ${f} lists ${name}, which is not a picture's name`);
       return name.slice(1, -1);
     });
     if (!pictures.length) throw new Error(`gpu pack: ${f} lists no picture`);
-    return [basename(f, '.rs').replaceAll('_', '-'), pictures];
+    if (new Set(pictures).size !== pictures.length) throw new Error(`gpu pack: ${f} lists a picture twice`);
+    return [[basename(f, '.rs').replaceAll('_', '-'), pictures]];
   });
+  if (!found.length) throw new Error(`gpu pack: no surface gates its pictures at ${rev}: they arrive in another way now`);
+  return found;
 }
 
 export function packGpu(dir: string, rev: string, dry = false): { files: string[]; script: string } {
   const demos = lists(rev), all = demos.flatMap(([, pictures]) => pictures), shared = new Set(all.filter((p, i) => all.indexOf(p) !== i));
-  // Each picture's own size (`git ls-tree -l`: mode, type, hash, size, a tab, path): the build cuts it as it is.
-  const sizes = new Map(git('ls-tree', '-r', '-l', '-z', rev, '--', 'gpu/images').split('\0').filter(Boolean).map((line) => {
-    const [entry, path] = line.split('\t');
-    return [path.slice('gpu/images/'.length), Number(entry.split(/ +/)[3])];
+  // Each picture as committed (`git ls-tree -l`: mode, type, hash, size, a tab, path): the build cuts it as it is.
+  const committed = new Map(git('ls-tree', '-r', '-l', '-z', rev, '--', 'gpu/images').split('\0').filter(Boolean).map((line) => {
+    const [entry, path] = line.split('\t'), [, , blob, size] = entry.split(/ +/);
+    return [path.slice('gpu/images/'.length), { blob, size: Number(size) }];
   }));
   const packs: [string, [string, number][]][] = [];
   let pieces = 0, bytes = 0;
   for (const [demo, pictures] of demos) {
     const index: [string, number][] = [], parts: Buffer[] = [Buffer.from(MARK, 'latin1')];
     for (const picture of pictures.filter((p) => !shared.has(p))) {
-      const size = sizes.get(picture);
-      if (!size) throw new Error(`gpu pack: ${demo} draws ${picture}, which gpu/images lacks at ${rev}`);
+      const source = committed.get(picture);
+      if (!source?.size) throw new Error(`gpu pack: ${demo} draws ${picture}, which gpu/images lacks at ${rev}`);
+      const { size } = source, hash = createHash('sha1').update(`blob ${size}\0`); // as git names a file by its content
       for (let at = 0; at < size; at += PIECE) {
         const file = join(dir, PIECES, `${picture}.${at / PIECE}`), piece = existsSync(file) ? readFileSync(file) : null;
         if (piece?.length !== Math.min(PIECE, size - at)) throw new Error(`gpu pack: ${file} ${piece ? `has ${piece.length} bytes, not ${Math.min(PIECE, size - at)}` : 'is missing from the build'}`);
+        hash.update(piece);
         parts.push(piece);
       }
+      if (hash.digest('hex') !== source.blob) throw new Error(`gpu pack: the pieces of ${picture} are not its bytes at ${rev}`);
       index.push([picture, size]);
     }
     if (!index.length) continue;
@@ -72,9 +78,9 @@ export function packGpu(dir: string, rev: string, dry = false): { files: string[
     pieces += parts.length - 1;
     bytes += pack.length;
   }
-  const source = readFileSync(resolve(import.meta.dir, 'gpu-pack.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').trim();
-  if (!source.includes("'__GPU_PACKS__'")) throw new Error('gpu pack: gpu-pack.js lost its placeholder');
-  const script = source.replace("'__GPU_PACKS__'", () => JSON.stringify(packs));
+  const template = readFileSync(resolve(import.meta.dir, 'gpu-pack.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').trim();
+  if (!template.includes("'__GPU_PACKS__'")) throw new Error('gpu pack: gpu-pack.js lost its placeholder');
+  const script = template.replace("'__GPU_PACKS__'", () => JSON.stringify(packs));
   if (script.includes('</script')) throw new Error('gpu pack: the script cannot be inlined');
   console.log(`gpu pack${dry ? ' (dry run)' : ''}: ${packs.length} demos' pictures, one request each: ${pieces} pieces, ${(bytes / 2 ** 20).toFixed(1)} MiB${shared.size ? `; in two lists, left as files: ${[...shared].join(', ')}` : ''}`);
   return { files: packs.map(([file]) => file), script };

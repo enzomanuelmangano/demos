@@ -976,23 +976,24 @@ app, its GPU module and the host are not touched, and see 64 KiB answers as befo
   threw away what had arrived, so on a slow line the same bytes were sent again and again: at 400 kbps Prequel Slider
   never opened (one piece of 30, and the canvas gave up after 236 s and 359 requests). The file goes on under the tries:
   39 s, the line's own time for it.
-- **What came is not asked for twice.** A demo closed on the way stops its file (nobody waiting for 2 s), so the next one
-  has the line. So do a dropped line, and leaving the page: Chrome does not keep for the back button a page that goes on
-  receiving. The next piece asked for starts the file again where it stopped, as a range (`Range: bytes=<n>-`, which Vercel
-  answers with a 206, and which a page may ask of another origin without asking first: the sandboxed frame does). Opened
-  again when the bytes are gone, the canvas asks for the pictures it lacks, the end of its file, and the range starts at
-  the first of them. A range goes past the browser's cache (`no-store`), which may hold the file compressed and would cut
-  the compressed bytes.
+- **A stopped file goes on where it was.** A demo closed on the way stops its file at once, so the next one has the line
+  and nothing more is paid for: its last ask is given up before the 5 s (given up after them it is asked for again, and
+  the file waits 2 s for that). So do a dropped line, and leaving the page: Chrome does not keep for the back button a page
+  that goes on receiving. The next piece asked for starts the file again where it stopped, as a range (`Range: bytes=<n>-`,
+  which Vercel answers with a 206, and which a page may ask of another origin without asking first: the sandboxed frame
+  does). Opened again when the bytes are gone (30 s), the canvas asks for the pictures it has not whole, and the range
+  starts at the first of them: Art Gallery is one picture, and starts over. A range goes past the browser's cache
+  (`no-store`), which may hold the file compressed and would cut the compressed bytes.
 - **The pieces stay deployed.** The file missing, not ours (a network's filter that answers with a page of its own: a pack
   starts with a mark), silent for 20 s with pieces waiting, or ended again without a piece more: what it did not bring
   comes from the pieces' own files. An `app-*.js` a browser kept from an earlier build asks for the files too.
 - **Memory**: the file's bytes stay in the page until 30 s after the last ask; the GPU module keeps its own copy, as
   before.
-- **Loud.** The compose fails when a surface gates in another way than the one it reads, when a list holds anything but
-  pictures' names, or when a picture's pieces are not its source's bytes. CI opens Art Gallery for real, on a software
-  GPU: a host that asked in another way would go past the file, and every picture would still be there. Pictures in no
-  list (embedded in the module, or left over) are not packed. A change to the Demos app alone is tried after its merge
-  (site-demos-web.yml).
+- **Loud.** The compose fails when a source draws pictures (`image!`) and gates them in another way than the one it reads,
+  when a list holds anything but pictures' names, each once, or when a picture's pieces are not its source's bytes. CI
+  opens Art Gallery for real, on a software GPU: a host that asked in another way would go past the file, and every picture
+  would still be there. Pictures in no list (embedded in the module, or left over) are not packed. A change to the Demos app
+  alone is tried after its merge (site-demos-web.yml).
 
 Requests of a demo opened at its own address on a phone, cold, in Chrome with a GPU (the page itself is 32 of them):
 

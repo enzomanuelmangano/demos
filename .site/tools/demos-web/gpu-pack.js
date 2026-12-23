@@ -6,15 +6,15 @@
    one file, read as it streams, and each piece is answered the moment its bytes are in: the file holds them in the order
    the canvas asks. An ask given up (the host gives each try 5 s) ends alone and loses nothing: the file goes on, and the
    next try finds what came meanwhile.
-   - A file stops when nobody has waited for 2 s (its demo was closed), when its page is left, or when the line drops. The
-     next piece asked for starts it again where it stopped, as a range: what came is not asked for twice.
-   - The bytes are let go 30 s after the last ask: the canvas keeps its own (bytes.rs STORE). A demo closed on the way and
-     opened later asks for the pictures it lacks, the end of its file: the range starts at the first of them.
+   - A file stops when its demo is closed (the last ask given up before its 5 s; else 2 s after it), when its page is left,
+     or when the line drops. The next piece asked for starts it again where it stopped, as a range.
+   - The bytes are let go 30 s after the last ask: the canvas keeps the pictures it has whole (bytes.rs STORE). A demo closed
+     on the way and opened after that asks for those it lacks: the range starts at the first of them.
    - The file missing, something else in its place, silent for 20 s with pieces waiting, or ended without one piece more:
      what it did not bring comes from the pieces' own files, which stay deployed. */
 (function () {
   const PACKS = '__GPU_PACKS__'; // [[file, [[picture, bytes], …]], …]
-  const PIECE = 65536, MARK = 'GPUPACK\n', SILENCE = 20000, IDLE = 2000, KEPT = 30000;
+  const PIECE = 65536, MARK = 'GPUPACK\n', TRY = 4500, SILENCE = 20000, IDLE = 2000, KEPT = 30000;
   const base = new URL('.', document.baseURI).href, ask = window.fetch;
   const packs = [], packed = new Map(); // a piece's address → { pack, from, to }: its place in its pack
   for (const [file, pictures] of PACKS) {
@@ -97,7 +97,7 @@
     read(pack, load).catch(() => {
       if (pack.load !== load) return; // stopped, by `stop` or `fail`
       if (pack.got - load.at < PIECE) return fail(pack);
-      stop(pack); // the line dropped: at each start a piece more, so never more requests than the pieces
+      stop(pack); // the line dropped: at each start a piece more, so no more requests than the pieces and one
       if (pack.waits.size) start(pack);
     });
     watch(pack);
@@ -111,11 +111,12 @@
     if (!here && (pack.failed || (pack.bytes && from < pack.from))) return own(); // the file will not bring it
     return new Promise((answer, reject) => {
       if (signal?.aborted) return reject(signal.reason);
-      const wait = { from, to, answer, own: () => answer(own()) };
+      const wait = { from, to, answer, own: () => answer(own()) }, asked = performance.now();
       signal?.addEventListener('abort', () => {
         if (!pack.waits.delete(wait)) return;
         reject(signal.reason);
-        if (!pack.waits.size) watch(pack);
+        // Given up at its 5 s, it is asked for again at once; before them, its canvas closed.
+        if (!pack.waits.size) performance.now() - asked < TRY ? stop(pack) : watch(pack);
       }, { once: true });
       pack.waits.add(wait);
       if (here) give(pack);
