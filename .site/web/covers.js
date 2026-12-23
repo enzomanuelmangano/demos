@@ -2,15 +2,16 @@
    for all of them again at every return. tools/covers.ts puts them end to end in one file, behind a list of what is in
    it, and writes this script into every built page's head. The file is asked for when a page draws the grid of every
    article; it is read as it streams, in the grid's order, and each cover becomes a blob: URL the moment its bytes are
-   in. A series' few covers are sooner from their own files, unless this file is here already.
+   in. A series' few covers come from their own files, but for those this file has given the document already.
    A cover's <img> keeps the address the page gave it, and gets what to draw in `srcset`, which a browser takes over
    `src`: a transparent pixel while the cover is on its way (the card shows the ground it always showed there), then the
-   blob: URL. So the runtime, which writes every `src` again when it starts, changes nothing: with the blob: URL in `src`,
-   Safari's engine asked for all 26 covers there and then.
+   blob: URL. So the runtime, which writes every `src` again when it starts, changes nothing: with the blob: URL in
+   `src`, Safari's engine asked for all 26 covers there and then.
    The covers are lazy images, which no browser asks for before the page's next frame: an observer, whose turn comes
    first, is early enough, so nothing of the browser's is wrapped (tools/covers.ts fails the build if they stop being
-   lazy). If anything is wrong (no streams, the file missing, cut short, not pictures, silent for 20 s) each cover left
-   comes from its own file, as all of them do without scripts, or in a browser that knows no lazy images. */
+   lazy). If anything is wrong (no streams, the file missing, cut short, silent for 20 s, a network's page in its place)
+   each cover left comes from its own file, as all of them do without scripts, or in a browser that knows no lazy
+   images. */
 (function () {
   var PACK = '__COVERS__'; // { file, list: the bytes of its list, size: all its bytes }
   var COVER = /^\/assets\/content\/articles\/[^?]+-card\.webp\?v=/;
@@ -25,8 +26,9 @@
     for (var i = 0; i < images.length; i++) {
       var img = images[i], cover = img.getAttribute('src') || '', now = '';
       if (COVER.test(cover)) {
-        if (!asked && img.closest('[data-motion~=every-article]')) ask();
-        if (asked && (ours.has(img) || !img.complete || !img.naturalWidth)) now = urls[cover] || (listed && !(cover in urls) ? '' : BLANK);
+        var waits = !!img.closest('[data-motion~=every-article]');
+        if (waits && !asked) ask();
+        if (asked && (ours.has(img) || !img.complete || !img.naturalWidth)) now = urls[cover] || (waits && (!listed || cover in urls) ? BLANK : '');
       } else if (!ours.has(img)) continue;
       if (now == (img.getAttribute('srcset') || '')) continue;
       if (now) { ours.add(img); img.setAttribute('srcset', now); }
@@ -67,10 +69,13 @@
         });
       })();
     }).catch(function () {
-      for (var cover in urls) if (!urls[cover]) delete urls[cover];
-      listed = true;
       stop.abort(); // nothing more of it is wanted (a 404's body is a whole page)
-      look();
+      // A second later: a browser stops the file when the reader leaves the page, which then asked for its covers.
+      setTimeout(function () {
+        for (var cover in urls) if (!urls[cover]) delete urls[cover];
+        listed = true;
+        look();
+      }, 1000);
     }).then(function () { clearTimeout(timer); });
   }
   new MutationObserver(look).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });

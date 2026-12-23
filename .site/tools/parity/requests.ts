@@ -22,7 +22,9 @@
 // 7. The site's own pages, a page of each kind scrolled to its end: every picture drawn, no more asked for than its
 //    budget, and the covers' file only by /articles; then again in the same tab: none. The covers' file whole, gone, or
 //    cut short halfway: every card draws its own cover, what the file did not give from the covers' own files; and once
-//    the page's runtime starts (the menu pressed) no cover is asked for again, as Safari's engine did.
+//    the page's runtime starts (the menu pressed) no cover is asked for again, as Safari's engine did. /articles left
+//    before the file is in (loaded again: Chrome keeps for the back button a page left for another): it asks for no
+//    cover on its way out.
 // --list prints the requests of each step.
 import { join } from 'node:path';
 import { launch, newPage } from './cdp.ts';
@@ -35,9 +37,10 @@ const BUDGET = { demos: 70, app: 40, again: 20 };
 const PICTURE = /^\/demos\/app\/assets\/(?:app-icons\/|web\/home-wallpaper)/, PACK = /^\/demos\/app\/assets\/launcher-/;
 const SCRIPT = /^\/demos\/app\/app-[^/]+\.js$/, SENT = "(the app's script is sent)";
 // The site's pages, one of each kind, in one tab: how many of the site's pictures each may ask for the first time (the
-// tab's icon is the first page's). A return asks for none.
+// tab's icon is the first page's). A return asks for none. The series before /articles: after it, the covers' file would
+// come from the cache, and a series that asks for it would not be counted.
 const PAGES: Record<string, number> = {
-  '/': 1, '/articles': 0, '/series/thoughts': 3, '/articles/the-hidden-gems-of-react-native': 6, '/articles/checkbox-interactions': 0, '/apps': 1,
+  '/': 1, '/series/thoughts': 3, '/articles': 0, '/articles/the-hidden-gems-of-react-native': 6, '/articles/checkbox-interactions': 0, '/apps': 1,
   '/course': 1, '/inspirations': 0, '/demos/toast': 1,
 };
 const OF_THE_SITE = /^\/(?!demos\/app\/).*\.(?:webp|avif|png|jpe?g|gif|svg|ico)$/, COVERS = /^\/assets\/covers-/, COVER = /-card\.webp$/;
@@ -49,8 +52,8 @@ let seen: string[] = [], packGone = false, packHeld: Promise<void> | null = null
 /** What becomes of a GPU demo's file: gone (404); cut short halfway, once or always (by a host that knows no ranges
     either); or stuck there until the page hangs up. */
 let gpuFault: 'gone' | 'once' | 'always' | 'stuck' | null = null, hungUp = false, ranges: (string | null)[] = [];
-/** What becomes of the covers' file: gone, or cut short halfway. */
-let coversFault: 'gone' | 'cut short halfway' | null = null;
+/** What becomes of the covers' file: gone, cut short halfway, or stuck after a tenth. */
+let coversFault: 'gone' | 'cut short halfway' | 'stuck' | null = null;
 const proxy = Bun.serve({
   port: 0, hostname: '127.0.0.1', idleTimeout: 0,
   async fetch(req) {
@@ -59,7 +62,10 @@ const proxy = Bun.serve({
     if (packGone && PACK.test(pathname)) return new Response('gone', { status: 404, headers: { 'access-control-allow-origin': '*' } });
     if (PACK.test(pathname)) await packHeld;
     if (COVERS.test(pathname) && coversFault === 'gone') return new Response('gone', { status: 404 });
-    if (COVERS.test(pathname) && coversFault) { const whole = await (await fetch(origin + pathname)).arrayBuffer(); return new Response(whole.slice(0, whole.byteLength >> 1)); }
+    if (COVERS.test(pathname) && coversFault) {
+      const whole = new Uint8Array(await (await fetch(origin + pathname)).arrayBuffer()), stuck = coversFault === 'stuck', part = whole.slice(0, whole.length / (stuck ? 10 : 2));
+      return new Response(stuck ? new ReadableStream({ start(c) { c.enqueue(part); } }) : part);
+    }
     if (GPU_PACK.test(pathname)) ranges.push(req.headers.get('range'));
     if (GPU_PACK.test(pathname) && gpuFault) {
       const cors = { 'access-control-allow-origin': '*' }, fault = gpuFault;
@@ -286,6 +292,19 @@ async function run(engine: Engine) {
       `${engine.name} the covers' file ${fault ?? 'whole'}: ${on} covers drawn, ${its} the right ones, ${own} from their own files; ${started ? `${later} asked for once the runtime starts` : 'the runtime did NOT start'}`);
     await tab.close();
   }
+  // The browser stops the file while the page it leaves is still there.
+  const early = await engine.tab(1440);
+  coversFault = 'stuck';
+  await early.goto('/articles');
+  const begun = await until(early, `[...document.images].some((i) => i.currentSrc.startsWith('blob:'))`);
+  seen = [];
+  await early.eval('location.reload()').catch(() => {});
+  for (let i = 0; i < 100 && !seen.some((p) => COVERS.test(p)); i++) await Bun.sleep(50);
+  await Bun.sleep(700);
+  coversFault = null;
+  const out = seen.filter((p) => COVER.test(p)).length;
+  check(begun && seen.some((p) => COVERS.test(p)) && out === 0, `${engine.name} /articles loaded again before its covers are in: ${out} asked for on its way out`);
+  await early.close();
 }
 
 for (const start of [() => chrome(), ...(opt('--pw') ? [() => webkit(opt('--pw')!)] : [])]) {

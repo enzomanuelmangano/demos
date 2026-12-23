@@ -1028,12 +1028,17 @@ icons of a few hundred bytes. Now a page asks for its pictures once, and for non
   `src`, Safari's engine asked for all 26 covers at the first press on the page: the runtime writes every `src` again
   when it starts, and that engine asks at once, before the observer's turn.
 - **A series keeps its covers' own files**, eleven at most: they are in sooner from there than from a file whose last
-  bytes may be theirs, and a return asks for none either way. If the file is in already, they come from it.
+  bytes may be theirs, and a return asks for none either way. Those the file has given this document already come from
+  it.
 - **What it costs**: a phone that opens `/articles` and never scrolls downloads 362 KB, where it downloaded the 81 KB of
   the covers near its screen. Not for a reader who saves data (`navigator.connection.saveData`), and not for a page
-  Chrome draws ahead while the pointer rests on its link: the file waits for the click.
+  Chrome draws ahead while the pointer rests on its link: the file waits for the click. And the file shares the line
+  with the runtime when a reader presses at once: it took over after 3.9 s instead of 3.6 on a slow phone at 1.6 Mbit/s
+  (the menu, plain CSS, opens before it).
 - **The covers stay deployed**, and the pages go on naming them: without scripts they are drawn from there, and so is
-  each cover the file did not give (missing, cut short, answered by a network's filter, silent for 20 s).
+  each cover the file did not give (missing, cut short, answered by a network's filter, silent for 20 s), a second after
+  that is known: a browser stops the file as a page is loaded again or left, and the page asked for up to 18 covers on
+  its way out.
 - **The small icons are drawn in the page** (`components/icons.contract`), as the reference's are: GitHub's mark, the
   star, the fork, the chevron, the copy button's.
 - **The faces are one picture**: `tools/gen-content.ts` puts them in a strip of 128 px squares (77 KB; they were 870),
@@ -1042,13 +1047,15 @@ icons of a few hundred bytes. Now a page asks for its pictures once, and for non
   with `?v=<content hash>`, as the fonts' are (`tools/head.ts`, which now does it for the stills of `/demos` and `/apps`
   too), and `compose.ts` serves that address `immutable`; the same file asked for without it is revalidated. A formula's
   drawing has the hash in its name. The tab's icon had one after it already; without it, and the home screen's icons and
-  the manifests: a week. A demo post's QR code, drawn from the address it opens: a month.
+  the manifests: a week. A demo post's QR code, drawn from the address it opens: a month. The host does not hold the
+  hash to the bytes: a page from before a deploy is given today's picture at its old address, which only pages of its
+  own build name.
 - **Loud.** The build fails when a card's cover is not WebP, is not a lazy image any more, or has an address the script
   does not know, or when `/articles` no longer marks its grid; the compose, when a page names one of these pictures
   without its hash. `tools/parity/requests.ts` counts the pictures and the covers' files a page of each kind asks for,
   the first time and again, in Chrome and WebKit; tries the covers' file gone and cut short; holds each cover to its own
-  file's bytes; and starts the runtime, after which no cover may be asked for. (CI runs it in Chrome; run WebKit's by
-  hand: `--pw`.)
+  file's bytes; starts the runtime, after which no cover may be asked for; and loads the page again before its file is
+  in, when none may be either. (CI runs it in Chrome; run WebKit's by hand: `--pw`.)
 
 Requests in Chrome at 1440, the pictures among them in brackets, before and after:
 
