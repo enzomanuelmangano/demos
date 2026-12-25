@@ -11,6 +11,8 @@
      pieces still waiting do too, a second later, then after 2, 4, 8 and 16.
    - The bytes are let go 30 s after the last ask: the canvas keeps the pictures it has whole (bytes.rs STORE). A demo closed
      on the way and opened after that asks for those it lacks: the range starts at the first of them.
+   - A tap on a demo's icon starts its file at once, beside the GPU module if that is still on its way: its canvas asks
+     only when the module runs. It is not stopped for want of asks for 15 s.
    - The file missing, something else in its place, ended without one piece more and not for the line, refused by a line
      that carries all else, not one piece more in half a minute without a line, or silent for 20 s with pieces waiting:
      what it did not bring comes from the pieces' own files, which stay deployed. */
@@ -23,7 +25,7 @@
     // bytes: the file's, here between `from` and `got`, or null. load: the download adding to them, { at: where it
     // started, heard, stop }, or null. waits: the asks not answered yet. lost: since when the line brings nothing, or 0;
     // pause: until it is tried again.
-    const pack = { file, size: MARK.length, bytes: null, from: 0, got: 0, load: null, waits: new Set(), timer: 0, lost: 0, pause: 1000, failed: false };
+    const pack = { file, size: MARK.length, bytes: null, from: 0, got: 0, load: null, waits: new Set(), timer: 0, tapped: 0, lost: 0, pause: 1000, failed: false };
     packs.push(pack);
     for (const [picture, size] of pictures) {
       const address = `${base}assets/demos-gpu-images/chunks/${picture.split('/').map(encodeURIComponent).join('/')}`; // as the host writes it
@@ -49,7 +51,7 @@
   const watch = (pack) => {
     const { load, waits } = pack, now = performance.now();
     // Silence counts from the last bytes, whatever is asked for and given up meanwhile.
-    const due = !load ? now + KEPT : waits.size ? load.heard + SILENCE : now + IDLE;
+    const due = !load ? now + KEPT : waits.size ? load.heard + SILENCE : Math.max(now + IDLE, pack.tapped + 15000);
     clearTimeout(pack.timer);
     pack.timer = setTimeout(() => {
       if (!load) letGo(pack);
@@ -98,8 +100,8 @@
   };
   const start = (pack) => {
     if (!pack.bytes) {
-      const first = Math.min(...[...pack.waits].map((wait) => wait.from));
-      hold(pack, first > MARK.length ? first : 0);
+      const first = Math.min(...[...pack.waits].map((wait) => wait.from)); // none, for a tap: Infinity, from the start
+      hold(pack, first > MARK.length && first < pack.size ? first : 0);
     }
     const load = pack.load = { at: pack.got, heard: performance.now(), stop: new AbortController() };
     read(pack, load).catch((e) => {
@@ -140,6 +142,13 @@
       watch(pack);
     });
   };
+  addEventListener('click', (e) => {
+    const slug = e.target instanceof Element && e.target.closest('[data-testid^="icon-"]')?.dataset.testid.slice(5);
+    const pack = slug && navigator.gpu && packs.find(({ file }) => file.slice(0, -21) === `assets/gpu-${slug}`); // less -<16 hex>.bin
+    if (!pack || pack.bytes || pack.load || pack.failed) return;
+    pack.tapped = performance.now();
+    start(pack);
+  }, { capture: true });
   // Chrome does not keep for the back button a page that goes on receiving: left, its files stop; shown again, go on.
   addEventListener('pagehide', (e) => { if (e.persisted) for (const pack of packs) if (pack.load) stop(pack); });
   addEventListener('pageshow', (e) => { if (e.persisted) for (const pack of packs) if (pack.waits.size && !pack.load) { found(pack); start(pack); } });

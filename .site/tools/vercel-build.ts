@@ -4,11 +4,13 @@
 // .site/.vercel/output, which Vercel serves as is.
 //
 //   0. The toolchain, every build (the site's own web build compiles Exact's tools with Rust too: Exact ships no
-//      prebuilt set): rustup and `exact setup --platform web`, installed into .vercel/cache, the directory Vercel
-//      keeps between builds (RUSTUP_HOME, CARGO_HOME, PLAYWRIGHT_BROWSERS_PATH, and ~/.cache/exact linked there), so a
-//      later build finds them. HOME itself stays (rustup refuses another one; bun reads its config there).
+//      prebuilt set): rustup and `exact setup --platform web`, downloaded anew into /tmp. What has to be compiled is
+//      kept between builds instead: Exact's tools (~/.cache/exact, linked there) and wasm-bindgen's programs. The
+//      directory kept is .vercel/cache of the REPO's root, not of this one: until 2026-12-25 it was .site/.vercel/cache,
+//      nothing was ever kept, and every build compiled the Demos app again. HOME itself stays (rustup refuses another
+//      one; bun reads its config there).
 //   1. The Demos app's web artifact (/demos/app/), keyed by its inputs (tools/demos-web/build.ts --key-only): taken
-//      from the cache when the key is there, else built (the wasm build, its target dir in the cache too) and kept.
+//      from the cache when the key is there, else built (the wasm build) and kept.
 //   2. The site: Exact at the site's seed, the content modules, the accounts' public settings from the project's
 //      environment variables (written to the gitignored .env.local the build reads), `bun run build`.
 //   3. Compose (tools/compose.ts): the site at /, the artifact at /demos/app/, routes, /api/* to LEGACY_API_ORIGIN.
@@ -17,19 +19,21 @@
 // EXPO_PUBLIC_ACCESS_KEY, EXPO_PUBLIC_AMPLITUDE_API_KEY, EXPO_PUBLIC_SENTRY_DSN, optionally EXPO_PUBLIC_WEBSITE_URL,
 // and LEGACY_API_ORIGIN (the old Next deployment that keeps /api/*). SKIP_HEAD_PARITY=1 skips the head comparison
 // with the live site. VERCEL_ENV=production refuses a build without the accounts and the old API (the workflow's rule).
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const SITE = resolve(import.meta.dir, '..');
 const ROOT = resolve(SITE, '..');
-const CACHE = join(SITE, '.vercel/cache/reactiive-site');
+const CACHE = join(ROOT, '.vercel/cache/reactiive-site');
+const TOOLCHAIN = '/tmp/reactiive-toolchain';
+const BINDGEN = ['wasm-bindgen', 'wasm-bindgen-test-runner', 'wasm2es6js'];
 const env = process.env;
-// On Vercel, the toolchain's homes inside the kept cache (step 0); elsewhere (a developer's machine) its own.
+// On Vercel, the toolchain's homes in /tmp and the compiled tools in the kept cache (step 0); elsewhere (a developer's machine) its own.
 if (env.VERCEL) {
-  env.RUSTUP_HOME = join(CACHE, 'rustup');
-  env.CARGO_HOME = join(CACHE, 'cargo');
-  env.PLAYWRIGHT_BROWSERS_PATH = join(CACHE, 'ms-playwright');
+  env.RUSTUP_HOME = join(TOOLCHAIN, 'rustup');
+  env.CARGO_HOME = join(TOOLCHAIN, 'cargo');
+  env.PLAYWRIGHT_BROWSERS_PATH = join(TOOLCHAIN, 'ms-playwright');
   env.PATH = `${join(env.CARGO_HOME, 'bin')}:${env.PATH}`;
   // Exact's compiled tools live in ~/.cache/exact (scripts/tools.mjs cacheDir): a link into the cache.
   const link = join(env.HOME ?? '/root', '.cache/exact'), kept = join(CACHE, 'exact-tools');
@@ -37,10 +41,7 @@ if (env.VERCEL) {
   mkdirSync(join(env.HOME ?? '/root', '.cache'), { recursive: true });
   if (!existsSync(link)) symlinkSync(kept, link);
 } else env.PATH = `${join(env.HOME ?? '', '.cargo/bin')}:${env.PATH}`;
-// Which directories does Vercel actually keep between builds? A marker in each candidate, written at the end of a build
-// and looked for at the start of the next (the uploaded cache stayed 32 MB whatever .vercel/cache held).
-const MARKS = env.VERCEL ? [join(CACHE, '.marker'), join(ROOT, '.vercel/cache/reactiive-site.marker'), join(SITE, 'node_modules/.cache/reactiive-site.marker'), join(ROOT, 'node_modules/.cache/reactiive-site.marker')] : [];
-for (const m of MARKS) console.log(`cache marker ${existsSync(m) ? 'KEPT' : 'absent'}: ${m}${existsSync(m) ? ` (${readFileSync(m, 'utf8').trim()})` : ''}`);
+if (env.VERCEL) console.log(`kept from an earlier build: ${existsSync(CACHE) ? readdirSync(CACHE).join(', ') : 'nothing'}`);
 const t0 = Date.now();
 const step = (what: string) => console.log(`\n▸ ${what} (+${Math.round((Date.now() - t0) / 1000)} s)`);
 const run = (cmd: string, opts: { cwd?: string; env?: Record<string, string | undefined> } = {}) => {
@@ -88,6 +89,9 @@ const exact = exactAt(seedOf(join(ROOT, 'exact.mjs')));
 // The root Cargo.toml names the vendored crates under .exact/checkout; setup reads it, so the link comes first.
 mkdirSync(join(ROOT, '.exact'), { recursive: true });
 run(`ln -sfn ${exact} ${join(ROOT, '.exact/checkout')}`);
+// wasm-bindgen compiled by an earlier build: setup takes it if its version is the one it wants.
+const keptBin = join(CACHE, 'bin'), cargoBin = join(env.CARGO_HOME ?? '', 'bin');
+if (env.VERCEL && existsSync(keptBin)) for (const n of readdirSync(keptBin)) { cpSync(join(keptBin, n), join(cargoBin, n)); chmodSync(join(cargoBin, n), 0o755); }
 step('exact setup --platform web');
 run(`bun ${exact}/scripts/exact.mjs setup --platform web`, { cwd: ROOT });
 
@@ -141,9 +145,13 @@ if (env.SKIP_HEAD_PARITY !== '1') { step('head parity with the old site'); run('
 // ---- 3. compose ----------------------------------------------------------------------------------------------------
 step('compose');
 run('bun tools/compose.ts', { env: { SITE_ORIGIN: env.SITE_ORIGIN || 'https://reactiive.io' } });
-// The kept cache, by part: it must stay under Vercel's build cache limit (5 GB), or none of it is kept.
-rmSync(join(CACHE, 'demos-web-target'), { recursive: true, force: true }); // where earlier builds kept the demos' target dir
-console.log(`cache: ${out(`du -sh ${CACHE} 2>/dev/null | cut -f1`)} in .vercel/cache (kept between builds; Vercel keeps it under 5 GB):`);
-console.log(out(`du -sh ${CACHE}/* 2>/dev/null || true`));
-for (const m of MARKS) { mkdirSync(join(m, '..'), { recursive: true }); writeFileSync(m, `${env.VERCEL_GIT_COMMIT_SHA ?? ''} ${new Date().toISOString()}\n`); }
+// What the next build finds: wasm-bindgen's programs beside the artifact and Exact's tools. Those pile up over Exact's
+// versions, and the kept cache is limited to 5 GB: past 2 GB they start again.
+if (env.VERCEL) {
+  mkdirSync(keptBin, { recursive: true });
+  for (const n of BINDGEN) if (existsSync(join(cargoBin, n))) cpSync(join(cargoBin, n), join(keptBin, n));
+  const mb = Number(out(`du -sm ${join(CACHE, 'exact-tools')} | cut -f1`));
+  if (mb > 2048) rmSync(join(CACHE, 'exact-tools'), { recursive: true, force: true });
+  console.log(`kept for the next build:\n${out(`du -sh ${CACHE}/*`)}`);
+}
 console.log(`\nvercel-build: .vercel/output ready (${readdirSync(join(SITE, '.vercel/output/static')).length} entries at the root) in ${Math.round((Date.now() - t0) / 1000)} s`);

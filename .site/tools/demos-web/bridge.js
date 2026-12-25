@@ -209,6 +209,27 @@
       gotoOpened = '';
     });
 
+    // ---- A tap before the app answers (decisions.md D32) ----
+    // The launcher is on screen (the page's still, then the app's own icons) before the app hears a tap: its input comes
+    // with the last of its scripts. The last tap made before that is kept, and its icon pressed once the app is live. Any
+    // input after it, a scroll or a key too, is the reader's change of mind.
+    {
+      let run = 0;
+      const early = async (e) => {
+        if (!e.isTrusted || openSlug()) return;
+        if (track()?.style.willChange === 'transform') return removeEventListener('click', early, true);
+        const { clientX, clientY } = e, mine = ++run, input = gotoRun, live = () => mine === run && input === gotoRun && !openSlug();
+        if (!(await until(() => track()?.style.willChange === 'transform', 30000, live))) return;
+        for (let i = 0; i < 20 && live(); i++) { // driven a moment before its icons are
+          const icon = document.elementFromPoint(clientX, clientY)?.closest('[data-testid^="icon-"]');
+          if (!icon) return;
+          pressEl(icon);
+          await later(250);
+        }
+      };
+      addEventListener('click', early, true);
+    }
+
     // ---- "Read article" (.site/docs/decisions.md D25) ----
     // The app's menus offer it for a demo with an article (`window.__reactiiveArticles`, written by tools/compose.ts),
     // once the page that frames this app has spoken. Picking it asks that page (`{ demos: 'read', slug }`, to its origin

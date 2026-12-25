@@ -41,6 +41,12 @@ const hint = readFileSync(join(site, 'web/sim-hint.js'), 'utf8').replace(/\/\*[\
 const hi = next.findIndex((h) => typeof h.script?.text === 'string' && h.script.text.includes('reactiive.demos.arrow'));
 if (hi >= 0) next[hi] = { script: { text: hint } };
 else next.splice(next.findIndex((h) => h.script?.text?.includes('IntersectionObserver')) + 1, 0, { script: { text: hint } });
+// web/sim-files.js (the framed app's big files, from this page's cache, D32), its own script, comments dropped.
+const files = readFileSync(join(site, 'web/sim-files.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+const isFiles = (h: any) => typeof h.script?.text === 'string' && h.script.text.includes("demos !== 'file'");
+const fi = next.findIndex(isFiles);
+if (fi >= 0) next[fi] = { script: { text: files } };
+else next.splice(hi >= 0 ? hi : next.findIndex((h) => typeof h.script?.text === 'string' && h.script.text.includes('reactiive.demos.arrow')), 0, { script: { text: files } });
 // web/sim-goto.js (a demo post's deep link, D21), its own script after sim-hint.js, comments dropped.
 const goto = readFileSync(join(site, 'web/sim-goto.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.trim()).filter(Boolean).join('\n')
   .replace("'__NO_APP__'", () => `'${NOT_IN_APP.join(' ')}'`);

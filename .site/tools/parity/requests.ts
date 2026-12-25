@@ -8,7 +8,8 @@
 // says how to set it up), the engine that asked for every icon again at each demo opened on a return visit.
 // Checks, per engine:
 // 1. /demos at 1440, cold: the launcher's pack once, none of its pictures, the whole page within its budget; and every
-//    picture drawn in the framed phone.
+//    picture drawn in the framed phone. The GPU module's files, which follow the pack where there is a GPU (files.js,
+//    decisions.md D32), are counted apart: each at most once.
 // 2. The app full screen (a phone), cold: the same. Then a demo opened and closed: no picture.
 // 3. The app again in the same tab: no picture, a small budget. Then a demo opened and closed: no picture.
 // 4. The app's script and the pack slow: the pack is asked for once the script is in, never before (it would hold the
@@ -48,6 +49,7 @@ const PAGES: Record<string, number> = {
   '/course': 1, '/inspirations': 0, '/demos/toast': 1,
 };
 const OF_THE_SITE = /^\/(?!demos\/app\/).*\.(?:webp|avif|png|jpe?g|gif|svg|ico)$/, COVERS = /^\/assets\/covers-/, COVER = /-card\.webp$/;
+const GPU_MODULE = /^\/demos\/app\/(?:gpu-[\w-]+\.js|gpu_bg-[\w-]+\.wasm|assets\/demos-gpu-images\/chunks\/shaders-[\w-]+\.wgsl)$/;
 const GPU_PACK = /^\/demos\/app\/assets\/gpu-/, GPU_PIECE = /^\/demos\/app\/assets\/demos-gpu-images\/chunks\/.*\.\d+$/;
 let failed = 0;
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failed++; };
@@ -148,8 +150,9 @@ async function run(engine: Engine) {
     const ok = await work();
     await Bun.sleep(1500); // what the page still asks for once it is up
     const pictures = seen.filter((p) => PICTURE.test(p)).length, pack = seen.filter((p) => PACK.test(p)).length;
-    check(ok && pictures === 0 && packs.includes(pack) && (budget === null || seen.length <= budget),
-      `${engine.name} ${what}: ${seen.length} requests${budget === null ? '' : ` (at most ${budget})`}, ${pictures} pictures, ${pack} pack${ok ? '' : ': the page did not get there'}`);
+    const gpu = seen.filter((p) => GPU_MODULE.test(p)), others = seen.length - gpu.length;
+    check(ok && pictures === 0 && packs.includes(pack) && new Set(gpu).size === gpu.length && (budget === null || others <= budget),
+      `${engine.name} ${what}: ${others} requests${budget === null ? '' : ` (at most ${budget})`}, ${pictures} pictures, ${pack} pack, ${gpu.length} of the GPU module's${ok ? '' : ': the page did not get there'}`);
     if (args.includes('--list')) console.log(seen.map((p) => `       ${p}`).join('\n'));
   };
   const demo = (tab: Tab) => async () => await tap(tab, 'icon-composable-text') && await until(tab, `!!document.querySelector('[data-testid="demo-composable-text"]') && !!document.querySelector('[data-testid="close"]')`)

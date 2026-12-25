@@ -122,6 +122,9 @@ fn half_height(p: &Painting) -> f64 {
 /// The albedo's RGBA8 texels (alpha 255).
 fn albedo_texels(p: &Painting) -> Vec<u8> {
     let (w, h) = (p.albedo_size.0 as usize, p.albedo_size.1 as usize);
+    if let Some(image) = crate::bytes::jpeg(p.albedo).filter(|i| (i.width, i.height) == p.albedo_size) {
+        return image.pixels;
+    }
     let mut rows = miniz_oxide::inflate::decompress_to_vec_zlib(p.albedo).unwrap_or_default();
     if rows.len() != w * h * 3 {
         rows = vec![0; w * h * 3];
