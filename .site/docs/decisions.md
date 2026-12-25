@@ -1181,3 +1181,59 @@ what it draws each text with.
 
 **Not done.** A page's own code stays in chunks of its own, fetched as its link is reached for (D30). The pages a link's
 hover prepares ahead (D16) are requests too, and stay: they are what makes the site feel instant.
+
+## D32. The demos open fast: big files through the page's cache, the GPU module ahead of the tap, lighter pictures (2026-12-25)
+
+The owner: the demos "take forever to load". Three causes:
+
+- **Every visit to `/demos` was a first visit.** The sandboxed frame has no HTTP cache in Chrome (D18). The page around it
+  has one, so the frame now asks the page, by message, for its three kinds of big file: the GPU module, the launcher's
+  pack and the GPU demos' pictures (`tools/demos-web/files.js` in the frame, `web/sim-files.js` in the page). The page
+  fetches them and sends the bytes as they come. The page hears only its own Demos frame, and only for those
+  content-named, public files. A page that does not answer in 1.5 s, or cannot fetch a file, leaves it to the frame.
+- **The GPU module came last.** It was asked for when a demo opened, after its loader and the GPU's adapter. It is now
+  asked for as soon as the launcher's pack is in, and the host is given that download. The app asked for it by itself
+  some seconds later anyway: only a visitor who leaves within those downloads more than before. Not with Save-Data, nor
+  where WebGPU has no GPU to give. A tap on an icon starts that demo's pictures at once, beside the module (`gpu-pack.js`).
+- **A demo waited for pictures heavier than it draws.** `gpu/images-web` holds lighter versions for the web of the heavy
+  ones, under the same paths (`gpu/images-web/make.sh`); the iPhone keeps `gpu/images`, byte for byte. Art Gallery opens
+  on an atlas of 24 px a photo (0.2 MB: a photo is 4 pt wide there) and once zoomed asks for one of 48 px, then for the
+  whole one (6.4 MB) if the GPU reads ASTC; one that does not drew black tiles and now keeps the 48 px one. MB to the
+  first frame: Art Gallery 6.4 to 0.2, Light on
+  Painting 4.6 to 2.4, Swipe Cards 3.3 to 1.5, GitHub Onboarding 2.3 to 0.4, Prequel Slider 1.9 to 0.6, Circular Carousel
+  1.7 to 0.3.
+
+**The first open is the one that counts** (the owner). On a slow line the module alone takes seconds (2.2 MB), so:
+
+- **A demo shows its first frame while it loads.** `tools/first-frames.ts` keeps, for each demo with a big canvas, the
+  frame that canvas draws first (some 13 kB, `tools/demos-web/first-frames`), in the framed phone's shape and in a
+  phone's. `tools/demos-web/waiting.js` puts it behind a canvas that has waited 60 ms, and takes it away in the same task
+  as the canvas shows. It is asked for only then. It is a picture: it does not answer to a touch, so a ring turns over it
+  after a second and a half (after half a second where there is no picture). Demos that start empty, or not twice alike
+  (random, or a time), have none. A demo whose first frame changes needs its picture taken again; until then the old one
+  shows for a moment.
+- **A tap is never lost.** The launcher was on screen before the app heard a tap: its input comes with the last scripts of
+  a chain, `pieces-*.js` and `modules/index-*.js`, and a tap before them did nothing. They are now preloaded beside the
+  app's script (`compose.ts`), and a tap made before the app is live is kept and its icon pressed once it is (`bridge.js`).
+
+A GPU module whose download failed is asked for again while a demo waits (`patches.ts`, `gpu-glue.js`).
+
+**Measured** in Chrome through a local proxy with one shared line, first visit, from the click to the picture and to the
+GPU's own frame; "at once" is a click as the icons show. Before: a click 1.2 s after, nothing shown until the GPU's frame.
+
+| | before | the picture | the GPU's frame |
+|---|---|---|---|
+| Art Gallery, 20 Mbps, after 1.2 s | 5.2 s | not needed | 0.25 s |
+| Art Gallery, 20 Mbps, at once | | 0.3 s | 0.9 s |
+| Art Gallery, 5 Mbps, after 1.2 s | 24.4 s | 0.6 s | 4.3 s |
+| Art Gallery, 5 Mbps, at once | | 0.6 s | 4.7 s |
+| Light on Painting, 20 Mbps, after 1.2 s | 6.2 s | 0.3 s | 1.4 s |
+| Origami, 5 Mbps, after 1.2 s | | 0.6 s | 4.0 s |
+
+A first visit that opens Art Gallery downloads 4.6 MB (10.6 before); one more visit, 0.6 MB (9.8).
+
+All 110 demos were opened: 104 from the launcher (once the module is in, half of them drawn within 0.13 s, nine in ten
+within 0.25 s), the six without an icon there by their address.
+
+The same day, the hosted build: its cache was in a directory the host does not keep, so every build compiled the Demos app
+again. It is now in one it keeps, and a branch is composed by GitHub Actions alone (`docs/deploy.md`).

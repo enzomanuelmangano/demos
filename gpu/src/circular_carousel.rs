@@ -56,6 +56,9 @@ static PHOTOS: [(&crate::bytes::Bytes, u32, u32); COUNT] = [
 const DOWNLOADED: [(f64, f64); COUNT] = [(400.0, 250.0), (400.0, 267.0), (400.0, 250.0), (400.0, 600.0), (400.0, 250.0), (400.0, 250.0), (400.0, 600.0), (400.0, 267.0), (400.0, 600.0)];
 
 fn decode(&(bytes, w, h): &(&crate::bytes::Bytes, u32, u32)) -> draw2d::Image {
+    if let Some(image) = crate::bytes::jpeg(bytes) {
+        return image;
+    }
     let rgb = miniz_oxide::inflate::decompress_to_vec_zlib(bytes).unwrap_or_default();
     if rgb.len() != (w * h * 3) as usize {
         return draw2d::Image { width: 1, height: 1, pixels: vec![200, 200, 200, 255] };

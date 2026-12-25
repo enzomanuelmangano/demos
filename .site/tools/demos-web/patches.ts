@@ -45,6 +45,20 @@ export const PATCHES: Patch[] = [
     ],
   },
   {
+    // A GPU demo stayed blank for good when the GPU module's files (gpu.js, gpu_bg.wasm, 2 MB) did not arrive: the host
+    // tries each four times within two seconds, then waits for the browser's `online` event, which a reset connection
+    // or a server's error never brings. Only a reload or another demo asked again. It now also tries again by itself
+    // while a surface waits: after 2 s, then 4, 8 and 16, then every 30. Failures that are not the line's (no adapter,
+    // a 404) stay final, as before.
+    file: /^gpu-glue\.js$/,
+    why: 'a GPU demo stays blank after its module failed to load, with the line back',
+    requires: ['let loadFailedTransient = false;'],
+    edits: [[
+      '\tif (!loaded && loadFailedTransient && surfaces.size && !reconnected) armOnline(onlineSlot, "boot", () => {\n\t\tif (!loaded && loadFailedTransient && surfaces.size) retryBoot();\n\t});\n',
+      '\tif (!loaded && loadFailedTransient && surfaces.size && !reconnected) {\n\t\tconst again = () => {\n\t\t\tif (!loaded && loadFailedTransient && surfaces.size) retryBoot();\n\t\t};\n\t\tarmOnline(onlineSlot, "boot", again);\n\t\tclearTimeout(onlineSlot.again);\n\t\tonlineSlot.again = setTimeout(again, onlineSlot.pause = Math.min((onlineSlot.pause ?? 1e3) * 2, 3e4));\n\t}\n',
+    ]],
+  },
+  {
     // The framed phone's status bar and home indicator (home/web-phone.contract WebStatusBar, drawn in two inks): their
     // ink follows the open and close flight, by opacity in the flight's own keyframes, as the card covers the bar
     // (35-95 % of its width), instead of snapping at the route's change (the demo's ink at the tap's first frame, the

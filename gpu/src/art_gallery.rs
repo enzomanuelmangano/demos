@@ -38,6 +38,16 @@ use shaders::art_gallery_present::{GROUP_0 as PRESENT_GROUP, Present, entry as p
 static GALLERY: &[u8] = include_bytes!("../images/art-gallery/gallery.bin");
 /// The atlas file, byte for byte.
 static ATLAS: &crate::bytes::Bytes = crate::image!("art-gallery/deduped-atlas.astc");
+/// The web's first atlas, 24 px a photo: a photo is 4 pt wide until the mosaic is zoomed.
+#[cfg(target_arch = "wasm32")]
+static SMALL: &crate::bytes::Bytes = crate::image!("art-gallery/atlas-24.jpg");
+/// Its next one, 48 px a photo, asked for as the mosaic is zoomed ([`ZOOMED`]). A device with ASTC then
+/// gets the whole atlas; one without keeps this.
+#[cfg(target_arch = "wasm32")]
+static MIDDLE: &crate::bytes::Bytes = crate::image!("art-gallery/atlas-48.jpg");
+/// The scale past which the web asks for the finer atlases.
+#[cfg(target_arch = "wasm32")]
+const ZOOMED: f64 = 1.05;
 /// The zoom-out icon's glyph (U+F28A) from the icon font.
 static IONICONS: &[u8] = include_bytes!("../fonts/ionicons-contract-outline-subset.ttf");
 const CONTRACT_OUTLINE: &str = "\u{F28A}";
@@ -84,8 +94,14 @@ const SCENE: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 
 /// The files of gpu/images this surface draws: embedded on the iPhone, fetched before it draws on the web
-/// (crate::bytes).
+/// (crate::bytes). There it opens on the small atlas.
 const IMAGES: &[&str] = &[
+    "art-gallery/atlas-24.jpg",
+];
+/// The files the web fetches once the mosaic is zoomed, one after the other.
+#[cfg(target_arch = "wasm32")]
+const LATER: &[&str] = &[
+    "art-gallery/atlas-48.jpg",
     "art-gallery/deduped-atlas.astc",
 ];
 
@@ -101,6 +117,8 @@ fn ungated() -> Box<dyn Surface> {
 
 fn new() -> ArtGallery {
     ArtGallery {
+        #[cfg(target_arch = "wasm32")]
+        later: LATER.iter().map(|path| crate::bytes::Later::new(path)).collect(),
         scale: Spring::at(1.0),
         tx: Spring::at(0.0),
         ty: Spring::at(0.0),
@@ -697,6 +715,11 @@ struct ArtGallery {
     blur: BackdropBlur,
     icon: Option<Font>,
     last_now: f64,
+    /// The finer atlases on their way ([`LATER`]), and whether the device can draw the whole one.
+    #[cfg(target_arch = "wasm32")]
+    later: Vec<crate::bytes::Later>,
+    #[cfg(target_arch = "wasm32")]
+    astc: bool,
 }
 
 struct Gpu {
@@ -713,6 +736,9 @@ struct Gpu {
     old_buf: wgpu::Buffer,
     capacity: usize,
     atlas: wgpu::TextureView,
+    /// How many of [`LATER`]'s atlases `atlas` is past: 0 is the small one, 2 the whole.
+    #[cfg(target_arch = "wasm32")]
+    finer: usize,
     sampler: wgpu::Sampler,
     bind: wgpu::BindGroup,
     /// The scene and its depth, at the canvas's pixel size.
@@ -1188,6 +1214,28 @@ impl Surface for ArtGallery {
         true
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn device_ready(&mut self, features: wgpu::Features, _: wgpu::Limits) {
+        self.astc = features.contains(wgpu::Features::TEXTURE_COMPRESSION_ASTC);
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn assets(&mut self) -> exact_gpu::AssetChanges {
+        if self.scale.value <= ZOOMED {
+            return Default::default();
+        }
+        // One at a time: the middle one is sharp enough to look at while the whole one comes.
+        let drawable = 1 + usize::from(self.astc);
+        self.later.iter_mut().take(drawable).find(|l| !l.ready()).map(|l| l.assets()).unwrap_or_default()
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn asset(&mut self, name: &str, bytes: Result<&[u8], exact_gpu::AssetError>) {
+        if let Some(later) = self.later.iter_mut().find(|l| l.owns(name)) {
+            later.asset(name, bytes);
+        }
+    }
+
     fn opaque(&self) -> bool {
         true
     }
@@ -1329,6 +1377,16 @@ impl Surface for ArtGallery {
             self.tiles_dirty = true;
         }
         let gpu = self.gpu.as_mut().unwrap();
+        #[cfg(target_arch = "wasm32")]
+        {
+            let ready = |i: usize| self.later.get(i).is_some_and(|l| l.ready());
+            let finest = if self.astc && ready(1) { 2 } else { usize::from(ready(0)) };
+            if gpu.finer < finest {
+                gpu.atlas = if finest == 2 { atlas(device, queue) } else { jpeg_atlas(device, queue, MIDDLE) };
+                gpu.finer = finest;
+                gpu.bind = mosaic_bind(device, gpu);
+            }
+        }
         if gpu.capacity < self.tile_count {
             let cap = self.tile_count.max(15000);
             let buf = |label| {
@@ -1638,6 +1696,30 @@ fn mosaic_bind(device: &wgpu::Device, gpu: &Gpu) -> wgpu::BindGroup {
     })
 }
 
+/// One of the web's lighter atlases.
+#[cfg(target_arch = "wasm32")]
+fn jpeg_atlas(device: &wgpu::Device, queue: &wgpu::Queue, file: &[u8]) -> wgpu::TextureView {
+    let image = crate::bytes::jpeg(file).unwrap_or_else(|| draw2d::Image::from_rgba(1, 1, vec![0; 4]));
+    let size = wgpu::Extent3d { width: image.width, height: image.height, depth_or_array_layers: 1 };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("art gallery light atlas"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        &image.pixels,
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.width * 4), rows_per_image: Some(size.height) },
+        size,
+    );
+    texture.create_view(&Default::default())
+}
+
 /// The atlas: the .astc file's blocks as an ASTC 10×10 texture (its 16-byte header holds the size).
 /// Without ASTC on the device, a 1×1 transparent placeholder.
 fn atlas(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
@@ -1796,7 +1878,10 @@ fn build(
     let (tile_buf, old_buf) = (buf("art gallery tiles"), buf("art gallery old tiles"));
     // Linear min and mag, clamped to the edge, no mipmaps.
     let sampler = gfx::linear_sampler(device, "art gallery");
+    #[cfg(not(target_arch = "wasm32"))]
     let atlas = atlas(device, queue);
+    #[cfg(target_arch = "wasm32")]
+    let atlas = jpeg_atlas(device, queue, SMALL);
     let blank = gfx::target(device, "art gallery blank", SCENE, 1, 1);
     let mut gpu = Gpu {
         format,
@@ -1812,6 +1897,8 @@ fn build(
         old_buf,
         capacity: 15000,
         atlas,
+        #[cfg(target_arch = "wasm32")]
+        finer: 0,
         sampler,
         bind: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,

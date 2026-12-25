@@ -136,6 +136,7 @@
     }
     clearTimeout(timer);
     failed = next < index.length;
+    dispatchEvent(new Event('launcherpack')); // the line is free: files.js asks for the GPU module
     if (!failed) return;
     for (const [el, { value }] of [...waiting]) write(el, value);
     own();

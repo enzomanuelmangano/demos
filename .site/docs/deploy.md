@@ -4,10 +4,12 @@
 with Root Directory `.site`; `.site/vercel.json` sets the rest: install (bun 1.4.2, the site's lockfile), build
 (`tools/vercel-build.ts`: the Demos app's web artifact from the build cache or built with Rust, the site, compose into
 `.vercel/output`, which Vercel serves as is: Build Output API v3), and an ignore step that skips a commit touching only
-`.legacy/`, `.parity/`, `.github/` or Markdown. Every push makes a preview; `main` makes production. A site-only change
-reuses the cached artifact; a change to the demos rebuilds it. Every build needs Rust (Exact compiles its web tools:
-no prebuilt set), so the toolchain, Exact's tools, Playwright's browser and the demos' target dir live in
-`.vercel/cache` (kept between builds); the first build installs all of it and is the long one (Hobby: 45 min cap).
+`.legacy/`, `.parity/`, `.github/` or Markdown (`tools/ignore-build.sh`). `main` makes production. A branch builds
+nothing there: `site-compose.yml` composes and tests the same tree on every PR, and `bun tools/compose.ts` with
+`bun tools/serve.ts` shows it locally; a branch that needs a hosted preview says `[preview]` in its last commit's
+message. A site-only change reuses the kept Demos artifact; a change to the demos rebuilds it. Every build needs Rust
+(Exact compiles its web tools: no prebuilt set). What is compiled is kept between builds in `.vercel/cache` of the
+repo's root: the artifact, Exact's tools and wasm-bindgen; the toolchain itself is downloaded each time (30 s).
 
 ## One-time setup (owner)
 

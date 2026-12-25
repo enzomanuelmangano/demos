@@ -69,6 +69,9 @@ const HIT_SLOP: f64 = 5.0;
 /// A photo's pixels (opaque RGBA), its rows restored from their deltas.
 fn photo(index: usize) -> draw2d::Image {
     let (bytes, w, h) = PHOTOS[index];
+    if let Some(image) = crate::bytes::jpeg(bytes) {
+        return image;
+    }
     let mut rgb = miniz_oxide::inflate::decompress_to_vec_zlib(bytes).unwrap_or_default();
     let row = w as usize * 3;
     if rgb.len() != row * h as usize {

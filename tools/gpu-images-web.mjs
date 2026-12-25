@@ -6,6 +6,7 @@
 // gives each asset request 5 s per attempt, so a 6 MB atlas never arrives over 4G; 64 KiB arrives over Fast 3G
 // with eight in flight. CHUNK must equal gpu/src/bytes.rs's. Runs before every build verb: done at once when the
 // pieces match the images (a stamp of each file's size and mtime).
+// A heavy picture's lighter version (gpu/images-web, under the same path; gpu/images-web/make.sh) is cut instead of it.
 // It also writes chunks/shaders.wgsl, every gpu/shaders/*.wgsl in one JSON object ({ name: text }, a web asset
 // too; named .wgsl so every host compresses it as text/wgsl): the head
 // script in app.json answers the GPU glue's 55 one-at-a-time shader fetches from that one request, started with the
@@ -17,7 +18,7 @@ import { join, relative, resolve, sep } from 'node:path';
 
 const CHUNK = 64 * 1024;
 const app = resolve(import.meta.dirname, '..');
-const images = join(app, 'gpu/images'), pkg = join(app, 'packages/gpu-images'), out = join(pkg, 'chunks');
+const images = join(app, 'gpu/images'), lighter = join(app, 'gpu/images-web'), pkg = join(app, 'packages/gpu-images'), out = join(pkg, 'chunks');
 const files = [];
 const walk = dir => {
   for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -27,7 +28,10 @@ const walk = dir => {
   }
 };
 walk(images);
-const rows = files.map(f => { const s = statSync(f); return [relative(images, f).split(sep).join('/'), s.size, Math.round(s.mtimeMs)]; });
+const rows = files.map(f => {
+  const rel = relative(images, f), web = join(lighter, rel), from = existsSync(web) ? web : f, s = statSync(from);
+  return [rel.split(sep).join('/'), s.size, Math.round(s.mtimeMs), relative(app, from)];
+});
 const stamp = createHash('sha256').update(JSON.stringify([CHUNK, rows])).digest('hex');
 const stampFile = join(out, '.stamp');
 
@@ -55,8 +59,8 @@ if (existsSync(stampFile) && readFileSync(stampFile, 'utf8') === stamp && exists
 
 rmSync(out, { recursive: true, force: true });
 const assets = [];
-for (const [rel, size] of rows) {
-  const bytes = readFileSync(join(images, rel)), n = Math.max(1, Math.ceil(size / CHUNK));
+for (const [rel, size, , from] of rows) {
+  const bytes = readFileSync(join(app, from)), n = Math.max(1, Math.ceil(size / CHUNK));
   mkdirSync(join(out, rel, '..'), { recursive: true });
   for (let i = 0; i < n; i++) {
     writeFileSync(join(out, `${rel}.${i}`), bytes.subarray(i * CHUNK, (i + 1) * CHUNK));

@@ -9,6 +9,7 @@
 // --demos defaults to the cached artifact for HEAD's key (tools/demos-web/build.ts). SITE_ORIGIN (default
 // https://reactiive.io) is the canonical origin written into the /demos/ head; links stay relative, so a preview links
 // to itself. LEGACY_API_ORIGIN, when set, proxies /api/* to the old Next deployment (stub: unset, see docs/stubs.md).
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -143,9 +144,42 @@ const mouseScroll = readFileSync(join(site, 'tools/demos-web/mouse-scroll.js'), 
 if (mouseScroll.includes('</script')) throw new Error('compose: the mouse scroll cannot be inlined');
 // The app's demos that have an article: the framed app's menus offer "Read article" for these alone (D25).
 const articles = `window.__reactiiveArticles=${JSON.stringify(DEMO_POSTS.map((d) => d.app))};`;
+// The app's big files through the page's cache, and the GPU module ahead of the first demo (tools/demos-web/files.js, D32):
+// before the launcher's script, which asks for the first of them.
+const gpuModule = [/^gpu_bg-.*\.wasm$/, /^gpu-(?!glue-).*\.js$/, /^gpu-glue-.*\.js$/].map((name) => {
+  const found = gpuNames.app.files.filter((f) => name.test(f));
+  if (found.length !== 1) throw new Error(`compose: ${found.length} GPU files match ${name}`);
+  return found[0];
+});
+const filesTemplate = readFileSync(join(site, 'tools/demos-web/files.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//, '').trim();
+if (!filesTemplate.includes("'__GPU_MODULE__'") || filesTemplate.includes('</script')) throw new Error('compose: files.js cannot be inlined');
+const bigFiles = filesTemplate.replace("'__GPU_MODULE__'", () => JSON.stringify(gpuModule));
+// A demo still on its way shows its first frame, then a ring (tools/demos-web/waiting.js, D32): the pictures of
+// tools/first-frames.ts, named by their content.
+const firstFrames: Record<string, [string | 0, string | 0]> = {}, firstFrameFiles: string[] = [];
+mkdirSync(join(staticDir, MOUNT.slice(1), 'assets/first-frames'), { recursive: true });
+for (const name of readdirSync(join(site, 'tools/demos-web/first-frames')).sort()) {
+  const [, slug, phone] = /^([\w-]+)(\.phone)?\.webp$/.exec(name) ?? [];
+  if (!slug) continue;
+  const bytes = readFileSync(join(site, 'tools/demos-web/first-frames', name)), hash = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+  (firstFrames[slug] ??= [0, 0])[phone ? 1 : 0] = hash;
+  const file = `assets/first-frames/${slug}${phone ?? ''}-${hash}.webp`;
+  writeFileSync(join(staticDir, MOUNT.slice(1), file), bytes);
+  firstFrameFiles.push(file);
+}
+const waitingTemplate = readFileSync(join(site, 'tools/demos-web/waiting.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//, '').trim();
+if (!waitingTemplate.includes("'__FIRST_FRAMES__'") || waitingTemplate.includes('</script')) throw new Error('compose: waiting.js cannot be inlined');
+const waiting = waitingTemplate.replace("'__FIRST_FRAMES__'", () => JSON.stringify(firstFrames));
 // First of all, the script that serves the launcher's pictures from their pack: it starts the download, and is there
 // before anything makes an <img>. Then the GPU demos' one, there before the app's own head script wraps `fetch` too.
-const bridgeScript = `<script>${launcher.script}</script><script>${gpu.script}</script><script>${articles}${bridge}</script><script>${keyboard}</script><script>${mouseScroll}</script>`;
+const bridgeScript = `<script>${bigFiles}</script><script>${launcher.script}</script><script>${gpu.script}</script><script>${articles}${bridge}</script><script>${keyboard}</script><script>${mouseScroll}</script><script>${waiting}</script>`;
+// The app hears no tap until its pieces (tools/pieces.ts) and its own modules are in, and asked for each only once the
+// scripts before it had run: now beside those (D32).
+const pieces = readdirSync(join(staticDir, MOUNT.slice(1))).filter((f) => /^pieces-[\w-]{8}\.js$/.test(f));
+if (pieces.length !== 1) throw new Error(`compose: ${pieces.length} pieces scripts in the demos app, 1 expected`);
+const ownModules = readdirSync(join(staticDir, MOUNT.slice(1), 'modules')).filter((f) => /^index-[\w-]{8}\.js$/.test(f));
+if (ownModules.length !== 1) throw new Error(`compose: ${ownModules.length} hashed modules/index.js in the demos app, 1 expected`);
+const early = [pieces[0], `modules/${ownModules[0]}`].map((f) => `<link rel="modulepreload" href="./${f}">`).join('');
 const KEYBOARD_POLICY = ', interactive-widget=overlays-content';
 for (const page of ['index.html', 'shell.html']) {
   const p = join(staticDir, MOUNT.slice(1), page);
@@ -156,7 +190,7 @@ for (const page of ['index.html', 'shell.html']) {
   // read how much they cover from the visual viewport.
   if (html.split(KEYBOARD_POLICY).length !== 2) throw new Error(`compose: demos ${page} does not name ${KEYBOARD_POLICY} once`);
   // The site's icon, not Exact's placeholder (a reader who opens /demos/app/ itself sees the tab's icon).
-  writeFileSync(p, html.replace(KEYBOARD_POLICY, '').replace('<title>Demos</title>', () => head + bridgeScript).replace(EXACT_PLACEHOLDER_ICON, () => renderTags(ICON_TAGS)));
+  writeFileSync(p, html.replace(KEYBOARD_POLICY, '').replace('<title>Demos</title>', () => `${head}${early}${bridgeScript}`).replace(EXACT_PLACEHOLDER_ICON, () => renderTags(ICON_TAGS)));
 }
 // Sentry (not Amplitude) in the framed Demos app too (tools/observability.ts, when the build has the DSN): its pages are another
 // document, so the site's own script never sees what fails in there (the demos' GPU and wasm above all).
@@ -211,7 +245,7 @@ for (const [base, dir] of [['/', staticDir], [BASE, join(staticDir, MOUNT.slice(
   for (const src of alternations(`^${esc(base)}`, names.map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
 }
 // The launcher's pack, the GPU demos', and both GPU modules' files: their names carry their content's hash.
-for (const src of alternations(`^${esc(BASE)}`, [launcher.file, ...gpu.files, ...gpuNames.app.files].map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
+for (const src of alternations(`^${esc(BASE)}`, [launcher.file, ...gpu.files, ...gpuNames.app.files, ...firstFrameFiles].map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
 for (const src of alternations('^/', gpuNames.site.files.map(esc), '$')) routes.push({ src, headers: immutable, continue: true });
 // The site's own files whose address names their bytes. By name, here and below: a header reaches a 404 too.
 const named = [{ type: 'query', key: 'v' }];

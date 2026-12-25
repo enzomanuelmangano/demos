@@ -8,10 +8,15 @@
 //! and [`gate`] wraps the demo's surface: its canvas asks for the pieces of the files it draws
 //! (`Surface::assets`), shows nothing (the demo's backdrop) until every file has arrived, then hands
 //! the surface the canvas's size and inputs, which it held meanwhile, and draws. A file arrives once
-//! per page: another canvas of the same demo finds it in the store.
+//! per page: another canvas of the same demo finds it in the store. A file a surface can draw without
+//! at first is its `LATER` list's: it asks for that itself, once it needs it ([`Later`]).
+//!
+//! A heavy picture has a lighter version for the web in `gpu/images-web`, under the same path: the web
+//! cuts and draws that one, native builds never read it. It is a JPEG whatever the name says, and the
+//! decoders tell by its first bytes ([`jpeg`]).
 
 #[cfg(target_arch = "wasm32")]
-pub use web::{gate, Bytes};
+pub use web::{gate, Bytes, Later};
 
 /// A file of `gpu/images`, by its path there: `&'static [u8]` on native (`include_bytes!`), a
 /// [`Bytes`] the web fills when its canvas asked for it (`gate`).
@@ -43,8 +48,17 @@ pub fn gate(_images: &'static [&'static str], surface: Box<dyn exact_gpu::Surfac
     surface
 }
 
+/// `bytes` decoded, if they are a JPEG: a picture's lighter version for the web (gpu/images-web). None
+/// for the file of gpu/images, which its surface decodes its own way.
+pub fn jpeg(bytes: &[u8]) -> Option<draw2d::Image> {
+    if !bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        return None;
+    }
+    draw2d::Image::from_jpeg(bytes)
+}
+
 #[cfg(any(target_arch = "wasm32", test))]
-/// The bytes of each file of gpu/images (build.rs): the web cuts a file into `size / CHUNK` pieces.
+/// The bytes of each file of gpu/images (build.rs; on the web, of its lighter version if it has one): the web cuts a file into `size / CHUNK` pieces.
 #[allow(dead_code)]
 mod sizes {
     include!(concat!(env!("OUT_DIR"), "/image_sizes.rs"));
@@ -116,17 +130,39 @@ mod web {
         if missing.is_empty() {
             return surface;
         }
-        Box::new(Gate {
-            inner: surface,
-            files: missing.into_iter().map(|p| File { path: p, parts: vec![None; pieces(p).len()] }).collect(),
-            asked: false,
-            retry: Vec::new(),
-            tries: HashMap::new(),
-            open: false,
-            size: None,
-            bind: None,
-            error: None,
-        })
+        Box::new(Gate { inner: surface, fetch: Fetch::new(&missing), open: false, size: None, bind: None, error: None })
+    }
+
+    /// A file its surface draws without at first, and asks for once it needs it (its `LATER` list).
+    pub struct Later {
+        path: &'static str,
+        fetch: Fetch,
+    }
+
+    impl Later {
+        /// The file at `path` in gpu/images.
+        pub fn new(path: &'static str) -> Self {
+            Self { path, fetch: Fetch::new(&[path]) }
+        }
+        /// It is here: [`Bytes`] of its path reads it.
+        pub fn ready(&self) -> bool {
+            stored(self.path).is_some()
+        }
+        /// The asset `name` is a piece of this file.
+        pub fn owns(&self, name: &str) -> bool {
+            name.strip_prefix(PREFIX).and_then(|n| n.strip_prefix(self.path)).is_some_and(|n| n.starts_with('.'))
+        }
+        /// What to ask for now (the surface's `assets`, while it wants the file).
+        pub fn assets(&mut self) -> AssetChanges {
+            if self.ready() {
+                return AssetChanges::default();
+            }
+            self.fetch.changes()
+        }
+        /// A piece, or why it did not come (the surface's `asset`). A file given up stays not ready.
+        pub fn asset(&mut self, name: &str, bytes: Result<&[u8], AssetError>) {
+            let _ = self.fetch.piece(name, bytes);
+        }
     }
 
     struct File {
@@ -134,32 +170,64 @@ mod web {
         parts: Vec<Option<Vec<u8>>>,
     }
 
-    /// The surface while its images load: the canvas's size and inputs are held, its input and
-    /// frames dropped, and it shows nothing (its styles: the demo's backdrop) until it opens.
-    struct Gate {
-        inner: Box<dyn Surface>,
+    /// Files on their way, piece by piece, into the store.
+    struct Fetch {
         files: Vec<File>,
         asked: bool,
         retry: Vec<String>,
         tries: HashMap<String, u32>,
-        open: bool,
-        size: Option<(f32, f32)>,
-        bind: Option<Vec<Value>>,
-        error: Option<SurfaceError>,
     }
 
-    impl Gate {
-        fn take(&mut self, name: &str, bytes: Vec<u8>) {
-            let Some((path, index)) = name.strip_prefix(PREFIX).and_then(|n| n.rsplit_once('.')) else { return };
-            let Ok(index) = index.parse::<usize>() else { return };
-            let Some(file) = self.files.iter_mut().find(|f| f.path == path) else { return };
+    impl Fetch {
+        fn new(paths: &[&'static str]) -> Self {
+            let files = paths.iter().map(|&path| File { path, parts: vec![None; pieces(path).len()] }).collect();
+            Self { files, asked: false, retry: Vec::new(), tries: HashMap::new() }
+        }
+
+        /// Every piece the first time, then those to ask for again.
+        fn changes(&mut self) -> AssetChanges {
+            let mut changes = AssetChanges::default();
+            if !self.asked {
+                self.asked = true;
+                for file in &self.files {
+                    changes.requests.extend(pieces(file.path));
+                }
+            }
+            for name in self.retry.drain(..) {
+                changes.retired.push(name.clone());
+                changes.requests.push(name);
+            }
+            changes
+        }
+
+        fn piece(&mut self, name: &str, bytes: Result<&[u8], AssetError>) -> Result<(), SurfaceError> {
+            match bytes {
+                Ok(bytes) => self.take(name, bytes.to_vec()),
+                Err(e) => {
+                    // A piece that failed is asked again (a slow link's timeout), a few times.
+                    let tries = self.tries.entry(name.to_string()).or_insert(0);
+                    *tries += 1;
+                    if *tries > 4 || matches!(e, AssetError::Missing) {
+                        return Err(SurfaceError(format!("{name}: {e:?}")));
+                    }
+                    self.retry.push(name.to_string());
+                    Ok(())
+                }
+            }
+        }
+
+        fn take(&mut self, name: &str, bytes: Vec<u8>) -> Result<(), SurfaceError> {
+            let Some((path, index)) = name.strip_prefix(PREFIX).and_then(|n| n.rsplit_once('.')) else { return Ok(()) };
+            let Ok(index) = index.parse::<usize>() else { return Ok(()) };
+            let Some(file) = self.files.iter_mut().find(|f| f.path == path) else { return Ok(()) };
             if let Some(part) = file.parts.get_mut(index) {
                 *part = Some(bytes);
             }
+            let mut result = Ok(());
             if file.parts.iter().all(Option::is_some) {
                 let whole: Vec<u8> = file.parts.drain(..).flatten().flatten().collect();
                 if size(file.path).is_some_and(|n| n != whole.len()) {
-                    self.error = Some(SurfaceError(format!("gpu/images/{}: {} bytes arrived, not {:?}", file.path, whole.len(), size(file.path))));
+                    result = Err(SurfaceError(format!("gpu/images/{}: {} bytes arrived, not {:?}", file.path, whole.len(), size(file.path))));
                 }
                 let path = file.path;
                 STORE.with(|s| {
@@ -167,11 +235,22 @@ mod web {
                 });
             }
             self.files.retain(|f| stored(f.path).is_none());
-            if self.files.is_empty() {
-                self.open();
-            }
+            result
         }
+    }
 
+    /// The surface while its images load: the canvas's size and inputs are held, its input and
+    /// frames dropped, and it shows nothing (its styles: the demo's backdrop) until it opens.
+    struct Gate {
+        inner: Box<dyn Surface>,
+        fetch: Fetch,
+        open: bool,
+        size: Option<(f32, f32)>,
+        bind: Option<Vec<Value>>,
+        error: Option<SurfaceError>,
+    }
+
+    impl Gate {
         /// Every image is here: the surface gets the size and inputs the canvas gave meanwhile.
         fn open(&mut self) {
             self.open = true;
@@ -230,34 +309,21 @@ mod web {
         }
         fn assets(&mut self) -> AssetChanges {
             let mut changes = self.inner.assets();
-            if !self.asked {
-                self.asked = true;
-                for file in &self.files {
-                    changes.requests.extend(pieces(file.path));
-                }
-            }
-            for name in self.retry.drain(..) {
-                changes.retired.push(name.clone());
-                changes.requests.push(name);
-            }
+            let own = self.fetch.changes();
+            changes.requests.extend(own.requests);
+            changes.retired.extend(own.retired);
             changes
         }
         fn asset(&mut self, name: &str, bytes: Result<&[u8], AssetError>) {
-            if !name.starts_with(PREFIX) {
+            // Open, a piece is one the surface asked for itself (`Later`).
+            if self.open || !name.starts_with(PREFIX) {
                 return self.inner.asset(name, bytes);
             }
-            match bytes {
-                Ok(bytes) => self.take(name, bytes.to_vec()),
-                Err(e) => {
-                    // A piece that failed is asked again (a slow link's timeout), a few times.
-                    let tries = self.tries.entry(name.to_string()).or_insert(0);
-                    *tries += 1;
-                    if *tries <= 4 && !matches!(e, AssetError::Missing) {
-                        self.retry.push(name.to_string());
-                    } else {
-                        self.error = Some(SurfaceError(format!("{name}: {e:?}")));
-                    }
-                }
+            if let Err(e) = self.fetch.piece(name, bytes) {
+                self.error = Some(e);
+            }
+            if self.fetch.files.is_empty() {
+                self.open();
             }
         }
         fn accepts_asset_update(&self, name: &str) -> bool {
@@ -426,21 +492,24 @@ mod tests {
             if used.is_empty() {
                 continue;
             }
-            let gated: Vec<String> = src
-                .find("IMAGES: &[&str] = &[")
-                .map(|at| {
-                    let list = &src[at..at + src[at..].find("];").unwrap()];
-                    let mut names = Vec::new();
-                    for part in list.split('"').skip(1).step_by(2) {
-                        names.push(part.to_string());
-                    }
-                    names
-                })
-                .unwrap_or_default();
+            let listed = |list: &str| -> Vec<String> {
+                src.find(list)
+                    .map(|at| {
+                        let list = &src[at..at + src[at..].find("];").unwrap()];
+                        let mut names = Vec::new();
+                        for part in list.split('"').skip(1).step_by(2) {
+                            names.push(part.to_string());
+                        }
+                        names
+                    })
+                    .unwrap_or_default()
+            };
+            let gated = listed("IMAGES: &[&str] = &[");
+            let later = listed("LATER: &[&str] = &[");
             for u in &used {
-                assert!(gated.contains(u), "{}: image!(\"{u}\") is not in its IMAGES", path.display());
+                assert!(gated.contains(u) || later.contains(u), "{}: image!(\"{u}\") is not in its IMAGES or LATER", path.display());
             }
-            for g in &gated {
+            for g in gated.iter().chain(&later) {
                 assert!(super::size(g).is_some(), "{}: IMAGES names {g}, not in gpu/images", path.display());
                 assert!(used.contains(g), "{}: IMAGES names {g}, which it never reads", path.display());
             }
@@ -448,6 +517,28 @@ mod tests {
             checked += 1;
         }
         assert!(checked >= 15, "{checked} surfaces read images");
+    }
+
+    /// A lighter version (gpu/images-web) has the path of the picture it stands for, and is a JPEG.
+    #[test]
+    fn each_web_picture_stands_for_one_of_gpu_images() {
+        let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("images-web");
+        let (mut stack, mut found) = (vec![web.clone()], 0);
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.file_name().is_some_and(|n| n != ".DS_Store" && n != "make.sh") {
+                    let rel = path.strip_prefix(&web).unwrap().to_string_lossy().replace('\\', "/");
+                    let bytes = std::fs::read(&path).unwrap();
+                    assert!(bytes.len() < super::size(&rel).unwrap_or_else(|| panic!("{rel}: not in gpu/images")), "{rel} is no lighter");
+                    assert!(super::jpeg(&bytes).is_some(), "{rel} is not a JPEG");
+                    found += 1;
+                }
+            }
+        }
+        assert!(found >= 20, "{found} lighter pictures");
     }
 
     #[test]
